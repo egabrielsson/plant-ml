@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Django
+*.sqlite3
+db.sqlite3
+/staticfiles/
+*.log
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Virtual environments
+.env
+venv/
+.venv/
+
+# ML / Large files
+*.pt
+*.pth
+*.h5
+*.ckpt
+*.model
+
+# OS/IDE files
+Thumbs.db
+.vscode/
+
+# Data
+data/*.zip
+data/*.tar
+data/*.7z
