@@ -9,7 +9,12 @@ import { useCamera } from "@/hooks/use-camera";
 import { useFileUpload } from "@/hooks/use-file-upload";
 
 export const ScanPlantScreen = () => {
-  const { stream, isLoading, startCamera, stopCamera } = useCamera();
+  const {
+    stream,
+    isLoading: isCameraLoading,
+    startCamera,
+    stopCamera,
+  } = useCamera();
   const [capturedImage, setCapturedImage] = useState<string | undefined>();
 
   const capturedImageHandler = (imageDataUrl: string) => {
@@ -22,10 +27,6 @@ export const ScanPlantScreen = () => {
       setCapturedImage(dataUrl);
     }
   );
-
-  const handleProceed = () => {
-    console.log("Proceeding with image...");
-  };
 
   return (
     <>
@@ -40,11 +41,10 @@ export const ScanPlantScreen = () => {
         </div>
         <div className="flex items-center justify-center w-full">
           <PlantCard
-            imageSrc={capturedImage}
-            isLoading={isLoading}
+            imageUrl={capturedImage}
+            isLoading={isCameraLoading}
             onCameraStart={startCamera}
             onUpload={openFilePicker}
-            onProceed={handleProceed}
           />
         </div>
         <input
