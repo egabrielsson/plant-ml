@@ -34,8 +34,8 @@ def register_view(request):
     while User.objects.filter(user_id=user_id).exists():
         user_id = generate_user_id()
 
-    User.objects.create(user_id=user_id)
-    return JsonResponse({"user_id": user_id}, status=201)
+    user = User.objects.create(user_id=user_id)
+    return JsonResponse({"user_id": user_id, "is_admin": user.is_admin}, status=201)
 
 
 @csrf_exempt
@@ -53,9 +53,10 @@ def login_view(request):
     if not user_id or len(user_id) != 16:
         return JsonResponse({"error": "Invalid user ID"}, status=400)
 
-    if User.objects.filter(user_id=user_id).exists():
-        return JsonResponse({"user_id": user_id}, status=200)
-    else:
+    try:
+        user = User.objects.get(user_id=user_id)
+        return JsonResponse({"user_id": user.user_id, "is_admin": user.is_admin}, status=200)
+    except User.DoesNotExist:
         return JsonResponse({"error": "User not found"}, status=404)
 
 @csrf_exempt
