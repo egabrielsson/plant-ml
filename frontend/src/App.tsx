@@ -1,7 +1,7 @@
-import { ScanPlant } from "@/screens/ScanPlant";
+import { ScanPlantScreen } from "@/screens/ScanPlantScreen";
 
 function App() {
-  return <ScanPlant />;
+  return <ScanPlantScreen />;
 }
 
 export default App;
