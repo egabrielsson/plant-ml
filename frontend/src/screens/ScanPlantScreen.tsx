@@ -30,16 +30,16 @@ export const ScanPlantScreen = () => {
 
   return (
     <>
-      <div className="flex flex-col items-center justify-center min-h-screen w-screen p-8 box-border overflow-hidden bg-green-50">
-        <div className="absolute top-8 w-full flex flex-col items-center">
-          <h1 className="text-5xl font-bold text-primary mb-2 text-center">
+      <div className="flex flex-col items-center min-h-screen w-full p-4 sm:p-8 box-border bg-green-50 overflow-y-auto">
+        <div className="w-full flex flex-col items-center mt-4 sm:mt-12 mb-8">
+          <h1 className="text-3xl sm:text-5xl font-bold text-primary mb-2 text-center">
             Plantcare
           </h1>
-          <p className="text-lg font-semibold text-gray-800 text-center">
+          <p className="text-base sm:text-lg font-semibold text-gray-800 text-center px-4">
             Scan or upload images to see what plant it is
           </p>
         </div>
-        <div className="flex items-center justify-center w-full">
+        <div className="flex items-center justify-center w-full max-w-4xl px-2 sm:px-0 mb-8">
           <PlantCard
             imageUrl={capturedImage}
             isLoading={isCameraLoading}

@@ -39,7 +39,7 @@ export const CameraCapture = ({
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-90 flex flex-col items-center justify-center z-50 p-4">
-      <div className="relative w-full max-w-5xl h-[80vh] bg-black rounded-lg overflow-hidden flex items-center justify-center">
+      <div className="relative w-full max-w-5xl h-[60vh] sm:h-[80vh] bg-black rounded-lg overflow-hidden flex items-center justify-center">
         <video
           ref={videoRef}
           autoPlay
@@ -49,16 +49,16 @@ export const CameraCapture = ({
           onLoadedMetadata={() => videoRef.current?.play()}
         />
       </div>
-      <div className="flex gap-4 mt-6">
+      <div className="flex gap-4 mt-4 sm:mt-6 w-full justify-center">
         <button
           onClick={handleCapture}
-          className="px-8 py-3 rounded-lg text-base font-medium bg-primary text-white hover:bg-primary-hover"
+          className="flex-1 sm:flex-none px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium bg-primary text-white hover:bg-primary-hover max-w-[200px]"
         >
           Capture
         </button>
         <button
           onClick={onCancel}
-          className="px-8 py-3 rounded-lg text-base font-medium bg-gray-600 text-white hover:bg-gray-700"
+          className="flex-1 sm:flex-none px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium bg-gray-600 text-white hover:bg-gray-700 max-w-[200px]"
         >
           Cancel
         </button>
