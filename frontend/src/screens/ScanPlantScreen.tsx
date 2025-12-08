@@ -6,6 +6,7 @@ import { useState } from "react";
 import { PlantCard } from "@/components/PlantCard";
 import { CameraCapture } from "@/components/CameraCapture";
 import { useCamera } from "@/hooks/use-camera";
+import { useFileUpload } from "@/hooks/use-file-upload";
 
 export const ScanPlantScreen = () => {
   const { stream, isLoading, startCamera, stopCamera } = useCamera();
@@ -16,7 +17,15 @@ export const ScanPlantScreen = () => {
     stopCamera();
   };
 
-  const uploadImage = () => {};
+  const { fileInputRef, uploadFile, openFilePicker } = useFileUpload(
+    (dataUrl: string) => {
+      setCapturedImage(dataUrl);
+    }
+  );
+
+  const handleProceed = () => {
+    console.log("Proceeding with image...");
+  };
 
   return (
     <>
@@ -34,10 +43,17 @@ export const ScanPlantScreen = () => {
             imageSrc={capturedImage}
             isLoading={isLoading}
             onCameraStart={startCamera}
-            onUpload={uploadImage}
-            onProceed={uploadImage}
+            onUpload={openFilePicker}
+            onProceed={handleProceed}
           />
         </div>
+        <input
+          type="file"
+          ref={fileInputRef}
+          className="hidden"
+          accept="image/*"
+          onChange={uploadFile}
+        />
       </div>
 
       {stream && (

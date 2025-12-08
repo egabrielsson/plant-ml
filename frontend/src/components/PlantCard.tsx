@@ -36,37 +36,37 @@ export const PlantCard = ({
           />
         )}
       </div>
-      <div className="flex gap-4 w-full justify-center">
-        {hasImage ? (
-          <>
-            <button
-              className="px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
-              onClick={onCameraStart}
-            >
-              Re-take image
-            </button>
-            <button
-              className="px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-primary text-white hover:bg-primary-hover"
-              onClick={onProceed}
-            >
-              Proceed
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              className="px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-primary text-white hover:bg-primary-hover"
-              onClick={onCameraStart}
-            >
-              Take photo
-            </button>
-            <button
-              className="px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
-              onClick={onUpload}
-            >
-              Upload image
-            </button>
-          </>
+      <div
+        className={`flex gap-4 w-full ${
+          hasImage ? "justify-between" : "justify-center"
+        }`}
+      >
+        <div className="flex gap-4">
+          <button
+            className={`px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit ${
+              hasImage
+                ? "bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
+                : "bg-primary text-white hover:bg-primary-hover"
+            }`}
+            onClick={onCameraStart}
+          >
+            Take photo
+          </button>
+          <button
+            className="px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
+            onClick={onUpload}
+          >
+            Upload image
+          </button>
+        </div>
+
+        {hasImage && (
+          <button
+            className="px-8 py-3 rounded-lg text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-primary text-white hover:bg-primary-hover"
+            onClick={onProceed}
+          >
+            Proceed
+          </button>
         )}
       </div>
     </div>
