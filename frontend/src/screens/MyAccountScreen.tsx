@@ -41,16 +41,12 @@ export const MyAccountScreen = () => {
       {/* Header */}
       <div className="w-full flex flex-col items-center mt-4 sm:mt-12 mb-8">
         <h1 className="text-3xl sm:text-5xl font-bold text-primary mb-2 text-center">
-          Plantcare
+          My Account
         </h1>
       </div>
 
       {/* Account Card */}
       <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6 w-full max-w-lg flex flex-col items-center">
-        <h2 className="text-xl sm:text-2xl font-semibold text-gray-800 text-center mb-6">
-          My Account
-        </h2>
-
         {/* User ID Section */}
         <div className="flex flex-col items-center w-full mb-6">
           <label className="text-sm font-medium text-gray-600 mb-3 text-center">
@@ -111,4 +107,3 @@ export const MyAccountScreen = () => {
     </div>
   );
 };
-
