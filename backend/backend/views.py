@@ -5,6 +5,7 @@ import string
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
+from .models import User
 
 def health_check(request):
     """Simple health check endpoint"""
