@@ -8,25 +8,53 @@ This repository contains the full project, including the backend (Django), machi
 # Getting Started
 
 **1. Clone the repository**
-- git clone https://git.chalmers.se/courses/dit826/2025/group6.git
 
-- cd group6
+```bash
+git clone https://git.chalmers.se/courses/dit826/2025/group6.git
+cd group6
+```
+
+## Option 1: Docker
+
+**Quick setup with Docker:**
+
+```bash
+docker-compose up --build
+```
+
+**Commands:**
+
+- `docker-compose up --build` - Build and start services
+- `docker-compose down` - Stop services
+- `docker-compose logs -f frontend` - View frontend logs
+- `docker-compose logs -f backend` - View backend logs
+
+Access the application:
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000
+
+## Option 2: Manual Setup
 
 **2. Create the Conda environment**
 
-- conda env create -f environment.yml
+```bash
+conda env create -f environment.yml
 conda activate plantcare
+```
 
 **3. Install required dependencies**
 
-- pip install -r requirements.txt
+```bash
+pip install -r requirements.txt
+```
 
 **4. Run the Django backend**
 
-- cd backend
-
-- python manage.py runserver
-
+```bash
+cd backend
+python manage.py runserver
+```
 
 # Team Members
 
@@ -39,8 +67,6 @@ Erik Lidbom
 Erik Gabrielsson
 
 Nabil Al Sayed
-
-
 
 # Notes
 
