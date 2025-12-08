@@ -1,7 +1,10 @@
+import json
+import random
+import string
+
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
-import json
 
 def health_check(request):
     """Simple health check endpoint"""
@@ -10,6 +13,49 @@ def health_check(request):
         "message": "Backend is running!",
         "service": "Django Backend"
     })
+
+
+def generate_user_id():
+    """Generate a random 16-character alphanumeric string"""
+    chars = string.ascii_letters + string.digits
+    return ''.join(random.choice(chars) for _ in range(16))
+
+
+@csrf_exempt
+def register_view(request):
+    """Create a new user with a generated 16-digit ID"""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = generate_user_id()
+    
+    # Ensure uniqueness
+    while User.objects.filter(user_id=user_id).exists():
+        user_id = generate_user_id()
+
+    User.objects.create(user_id=user_id)
+    return JsonResponse({"user_id": user_id}, status=201)
+
+
+@csrf_exempt
+def login_view(request):
+    """Validate that a user ID exists"""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    try:
+        data = json.loads(request.body)
+        user_id = data.get("user_id", "").strip()
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid user ID"}, status=400)
+
+    if User.objects.filter(user_id=user_id).exists():
+        return JsonResponse({"user_id": user_id}, status=200)
+    else:
+        return JsonResponse({"error": "User not found"}, status=404)
 
 @csrf_exempt
 def upload_view(request):
