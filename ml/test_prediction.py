@@ -6,7 +6,7 @@ if __name__ == "__main__":
     species_map = load_species_mapping()
     index_to_id = load_index_to_species_id()
     
-    image_path = r"C:\Users\andy_\Documents\testimage\6.jpg" # Acacia dealbata Link
+    image_path = "data/test_images/3.jpg" # Test image path, to be fixed later
     
     if os.path.exists(image_path):
         predictions = predict_species(image_path, model, species_map, index_to_id, top_k=5)
