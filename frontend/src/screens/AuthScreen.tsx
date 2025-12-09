@@ -26,6 +26,7 @@ export const AuthScreen = () => {
     register(undefined, {
       onSuccess: (data) => {
         localStorage.setItem("userId", data.user_id);
+        localStorage.setItem("isAdmin", String(data.is_admin));
         navigate({ to: "/account" });
       },
     });
@@ -51,6 +52,7 @@ export const AuthScreen = () => {
       {
         onSuccess: (data) => {
           localStorage.setItem("userId", data.user_id);
+          localStorage.setItem("isAdmin", String(data.is_admin));
           navigate({ to: "/account" });
         },
         onError: (err) => {
