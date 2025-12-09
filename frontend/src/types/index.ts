@@ -5,20 +5,12 @@ export type ProcessImageRequest = {
 export type ProcessImageResponse = {
   status: string;
   message: string;
+  is_acceptable: boolean;
+  issues: string[];
 };
 
 export type ApiError = {
   error: string;
-};
-
-// Image quality types
-export type CheckQualityRequest = {
-  image: string;
-};
-
-export type CheckQualityResponse = {
-  is_acceptable: boolean;
-  issues: string[];
 };
 
 // Auth types

@@ -91,37 +91,7 @@ def process_image(request):
         if not image_data:
             return JsonResponse({"error": "No image data provided"}, status=400)
 
-        print(f"Received image: {image_data[:50]}...")
-        
-        return JsonResponse({"status": "success", "message": "Image processed successfully"}, status=200)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
-
-
-def decode_base64_image(data_url):
-    """Decode base64 image data URL to OpenCV image."""
-    if "," in data_url:
-        data_url = data_url.split(",")[1]
-    img_bytes = base64.b64decode(data_url)
-    img_array = np.frombuffer(img_bytes, dtype=np.uint8)
-    return cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-
-
-@csrf_exempt
-def check_quality(request):
-    """Check image quality: blur, brightness, resolution."""
-    if request.method != "POST":
-        return JsonResponse({"error": "POST request required"}, status=405)
-
-    try:
-        data = json.loads(request.body)
-        image_data = data.get("image")
-        
-        if not image_data:
-            return JsonResponse({"error": "No image data provided"}, status=400)
-
+        # Decode and check image quality first
         img = decode_base64_image(image_data)
         if img is None:
             return JsonResponse({"error": "Could not decode image"}, status=400)
@@ -148,12 +118,34 @@ def check_quality(request):
         elif brightness > 220:
             issues.append("too_bright")
 
-        return JsonResponse({
-            "is_acceptable": len(issues) == 0,
-            "issues": issues
-        }, status=200)
+        # If quality issues, return early with warning (not blocking)
+        if issues:
+            return JsonResponse({
+                "status": "quality_warning",
+                "is_acceptable": False,
+                "issues": issues,
+                "message": "Image quality issues detected"
+            }, status=200)
 
+        # Quality OK - proceed with ML model processing
+        print(f"Received image: {image_data[:50]}...")
+        
+        return JsonResponse({
+            "status": "success",
+            "is_acceptable": True,
+            "issues": [],
+            "message": "Image processed successfully"
+        }, status=200)
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
+
+
+def decode_base64_image(data_url):
+    """Decode base64 image data URL to OpenCV image."""
+    if "," in data_url:
+        data_url = data_url.split(",")[1]
+    img_bytes = base64.b64decode(data_url)
+    img_array = np.frombuffer(img_bytes, dtype=np.uint8)
+    return cv2.imdecode(img_array, cv2.IMREAD_COLOR)

@@ -1,10 +1,8 @@
 /**
  * Card component that displays the plant image and action buttons to capture or upload an image.
  */
-import { useEffect } from "react";
 import { Loader } from "./Loader";
 import { useProcessImage } from "@/hooks/use-process-image";
-import { useCheckQuality } from "@/hooks/use-check-quality";
 
 type PlantCardProps = {
   imageUrl?: string;
@@ -31,32 +29,21 @@ export const PlantCard = ({
 }: PlantCardProps) => {
   const {
     mutate: processImage,
+    data: processData,
     isPending,
-    isSuccess,
     isError,
   } = useProcessImage();
 
-  const {
-    mutate: checkQuality,
-    data: qualityData,
-    isPending: isCheckingQuality,
-  } = useCheckQuality();
-
   const hasImage = !!imageUrl;
-
-  // Check quality when image changes
-  useEffect(() => {
-    if (imageUrl) {
-      checkQuality({ image: imageUrl });
-    }
-  }, [imageUrl, checkQuality]);
 
   const analyzeImage = () => {
     if (!imageUrl) return;
     processImage({ image: imageUrl });
   };
 
-  const hasQualityIssues = qualityData && !qualityData.is_acceptable;
+  // Quality issues come from processImage response
+  const hasQualityIssues = processData && !processData.is_acceptable;
+  const isSuccess = processData?.status === "success";
 
   return (
     <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6 w-full max-w-lg lg:max-w-2xl flex flex-col items-center">
@@ -84,13 +71,10 @@ export const PlantCard = ({
         )}
       </div>
 
-      {/* Quality warning */}
-      {hasImage && isCheckingQuality && (
-        <p className="text-gray-500 text-sm mb-4">Checking image quality...</p>
-      )}
-      {hasImage && hasQualityIssues && (
+      {/* Quality warning - shown after processImage returns with issues */}
+      {hasQualityIssues && (
         <p className="text-amber-600 text-sm mb-4">
-          ⚠ {qualityData.issues.map((i) => ISSUE_MESSAGES[i] || i).join(", ")}
+          ⚠ {processData.issues.map((i) => ISSUE_MESSAGES[i] || i).join(", ")}
         </p>
       )}
 
