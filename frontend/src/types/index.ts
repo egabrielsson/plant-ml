@@ -10,3 +10,12 @@ export type ProcessImageResponse = {
 export type ApiError = {
   error: string;
 };
+
+// Auth types
+export type AuthResponse = {
+  user_id: string;
+};
+
+export type LoginRequest = {
+  user_id: string;
+};
