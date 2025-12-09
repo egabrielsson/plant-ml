@@ -1,0 +1,21 @@
+name: plantcare-ml
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+      - torch==2.3.1
+      - torchvision==0.18.1
+      - numpy
+      - pillow
+      - sympy
+      - jinja2
+      - fsspec
+      - networkx
+      - typing-extensions
+      - filelock
