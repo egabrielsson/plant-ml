@@ -8,17 +8,7 @@ import { AuthScreen } from "@/screens/AuthScreen";
 import { MyAccountScreen } from "@/screens/MyAccountScreen";
 import { ScanPlantScreen } from "@/screens/ScanPlantScreen";
 import { AdminScreen } from "@/screens/AdminScreen";
-import { Sidebar } from "@/components/Sidebar";
-
-// Layout with sidebar (for authenticated pages)
-const AppLayout = () => (
-  <div className="flex min-h-screen">
-    <Sidebar />
-    <div className="flex-1 pt-14 md:pt-0">
-      <Outlet />
-    </div>
-  </div>
-);
+import { AppLayout } from "@/components/AppLayout";
 
 // Root layout
 const rootRoute = createRootRoute({

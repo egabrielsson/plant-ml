@@ -17,16 +17,14 @@ export const AuthScreen = () => {
     error: registerError,
   } = useRegister();
 
-  const {
-    mutate: login,
-    isPending: isLoggingIn,
-  } = useLogin();
+  const { mutate: login, isPending: isLoggingIn } = useLogin();
 
   const handleRegister = () => {
     register(undefined, {
       onSuccess: (data) => {
         localStorage.setItem("userId", data.user_id);
         localStorage.setItem("isAdmin", String(data.is_admin));
+
         navigate({ to: "/account" });
       },
     });
@@ -53,6 +51,7 @@ export const AuthScreen = () => {
         onSuccess: (data) => {
           localStorage.setItem("userId", data.user_id);
           localStorage.setItem("isAdmin", String(data.is_admin));
+
           navigate({ to: "/account" });
         },
         onError: (err) => {
@@ -115,7 +114,10 @@ export const AuthScreen = () => {
           <p className="text-sm sm:text-base text-gray-600 text-center mb-6">
             Enter your 16-digit ID to access your account
           </p>
-          <form onSubmit={handleLogin} className="flex flex-col items-center w-full">
+          <form
+            onSubmit={handleLogin}
+            className="flex flex-col items-center w-full"
+          >
             <input
               type="text"
               value={signInId}
@@ -141,4 +143,3 @@ export const AuthScreen = () => {
     </div>
   );
 };
-

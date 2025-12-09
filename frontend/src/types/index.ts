@@ -25,6 +25,7 @@ export type CheckQualityResponse = {
 export type AuthResponse = {
   user_id: string;
   is_admin: boolean;
+
 };
 
 export type LoginRequest = {

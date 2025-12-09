@@ -5,6 +5,7 @@ import base64
 import cv2
 import numpy as np
 
+
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
