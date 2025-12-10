@@ -3,6 +3,7 @@
  */
 import { Loader } from "./Loader";
 import { useProcessImage } from "@/hooks/use-process-image";
+import PlantPlaceholder from "@/assets/plant-placeholder.svg";
 
 type PlantCardProps = {
   imageUrl?: string;
@@ -10,9 +11,6 @@ type PlantCardProps = {
   onCameraStart: () => void;
   onUpload: () => void;
 };
-
-const DEFAULT_IMAGE =
-  "https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?w=600&h=450&fit=crop";
 
 const ISSUE_MESSAGES: Record<string, string> = {
   too_blurry: "Image appears blurry",
@@ -50,11 +48,17 @@ export const PlantCard = ({
       <div className="w-full aspect-4/3 rounded-[10px] mb-4 sm:mb-6 overflow-hidden flex items-center justify-center bg-gray-100 relative">
         {isLoading || isPending ? (
           <Loader />
-        ) : (
+        ) : imageUrl ? (
           <img
-            src={imageUrl || DEFAULT_IMAGE}
+            src={imageUrl}
             alt="Plant"
             className="w-full h-full object-cover"
+          />
+        ) : (
+          <img
+            src={PlantPlaceholder}
+            alt="Upload a plant"
+            className="w-full h-full object-cover rounded-[10px]"
           />
         )}
 
