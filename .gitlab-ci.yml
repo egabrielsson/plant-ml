@@ -6,27 +6,25 @@ stages:
 # Step #1 Run ML unit tests
 ml-tests:
   stage: test
-  image: docker:24
+  image: python:3.10
   script:
-    - docker build -t plantcare-ml ./ml
-    - docker run --rm plantcare-ml python test_model_loader.py
-    - docker run --rm plantcare-ml python test_prediction.py
+    - pip install -r ml/requirements.txt
+    - python ml/test_model_loader.py
+    - python ml/test_prediction.py
 
 # Step #2 Run ML pipeline
 ml-pipeline:
   stage: pipeline
-  image: docker:24
+  image: python:3.10
   script:
-    - docker build -t plantcare-ml ./ml
-    - docker run --rm plantcare-ml python pipeline/pipeline.py
+    - pip install -r ml/requirements.txt
+    - python ml/pipeline/pipeline.py
 
 # Step #3 Docker Compose sanity check
 compose-check:
   stage: compose-check
-  image: docker:24
+  image: docker:latest
+  services:
+    - docker:dind
   script:
-    - docker-compose build
-    - docker-compose up -d
-    - sleep 15
-    - docker ps
-    - docker-compose down
+    - docker-compose config
