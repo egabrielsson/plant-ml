@@ -25,6 +25,7 @@ venv/
 *.h5
 *.ckpt
 *.model
+*.tmp
 
 # OS/IDE files
 Thumbs.db
