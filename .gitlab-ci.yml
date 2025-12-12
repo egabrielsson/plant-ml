@@ -1,29 +1,9 @@
 stages:
-  - build
   - test
   - pipeline
   - compose-check
 
-variables:
-  DOCKER_DRIVER: overlay2
-  DOCKER_TLS_CERTDIR: ""
-
-services:
-  - docker:dind
-
-before_script:
-  - docker info
-
-# Step #1 Build images
-build:
-  stage: build
-  image: docker:24
-  script:
-    - docker build -t plantcare-backend ./backend
-    - docker build -t plantcare-frontend ./frontend
-    - docker build -t plantcare-ml ./ml
-
-# Step #2 Run ML unit tests
+# Step #1 Run ML unit tests
 ml-tests:
   stage: test
   image: docker:24
@@ -32,7 +12,7 @@ ml-tests:
     - docker run --rm plantcare-ml python test_model_loader.py
     - docker run --rm plantcare-ml python test_prediction.py
 
-# Step #3 Run ML pipeline
+# Step #2 Run ML pipeline
 ml-pipeline:
   stage: pipeline
   image: docker:24
@@ -40,7 +20,7 @@ ml-pipeline:
     - docker build -t plantcare-ml ./ml
     - docker run --rm plantcare-ml python pipeline/pipeline.py
 
-# Step #4 Docker Compose sanity check
+# Step #3 Docker Compose sanity check
 compose-check:
   stage: compose-check
   image: docker:24
