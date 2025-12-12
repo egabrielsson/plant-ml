@@ -7,17 +7,14 @@ import { useNavigate } from "@tanstack/react-router";
 
 export const MyAccountScreen = () => {
   const navigate = useNavigate();
-  const [userId, setUserId] = useState<string | null>(null);
+  const userId = localStorage.getItem("userId");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const storedId = localStorage.getItem("userId");
-    if (!storedId) {
+    if (!userId) {
       navigate({ to: "/" });
-      return;
     }
-    setUserId(storedId);
-  }, [navigate]);
+  }, [navigate, userId]);
 
   const handleCopyId = async () => {
     if (userId) {
