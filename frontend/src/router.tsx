@@ -7,17 +7,8 @@ import {
 import { AuthScreen } from "@/screens/AuthScreen";
 import { MyAccountScreen } from "@/screens/MyAccountScreen";
 import { ScanPlantScreen } from "@/screens/ScanPlantScreen";
-import { Sidebar } from "@/components/Sidebar";
-
-// Layout with sidebar (for authenticated pages)
-const AppLayout = () => (
-  <div className="flex min-h-screen">
-    <Sidebar />
-    <div className="flex-1">
-      <Outlet />
-    </div>
-  </div>
-);
+import { AdminScreen } from "@/screens/AdminScreen";
+import { AppLayout } from "@/components/AppLayout";
 
 // Root layout
 const rootRoute = createRootRoute({
@@ -52,10 +43,17 @@ const identifyRoute = createRoute({
   component: ScanPlantScreen,
 });
 
+// Admin route
+const adminRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "/admin",
+  component: AdminScreen,
+});
+
 // Create route tree
 const routeTree = rootRoute.addChildren([
   authRoute,
-  appLayoutRoute.addChildren([myAccountRoute, identifyRoute]),
+  appLayoutRoute.addChildren([myAccountRoute, identifyRoute, adminRoute]),
 ]);
 
 // Create and export router

@@ -3,6 +3,7 @@
  */
 import { Loader } from "./Loader";
 import { useProcessImage } from "@/hooks/use-process-image";
+import PlantPlaceholder from "@/assets/plant-placeholder.svg";
 
 type PlantCardProps = {
   imageUrl?: string;
@@ -11,8 +12,12 @@ type PlantCardProps = {
   onUpload: () => void;
 };
 
-const DEFAULT_IMAGE =
-  "https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?w=600&h=450&fit=crop";
+const ISSUE_MESSAGES: Record<string, string> = {
+  too_blurry: "Image appears blurry",
+  too_dark: "Image is too dark",
+  too_bright: "Image is too bright",
+  low_resolution: "Image resolution is low",
+};
 
 export const PlantCard = ({
   imageUrl,
@@ -22,8 +27,8 @@ export const PlantCard = ({
 }: PlantCardProps) => {
   const {
     mutate: processImage,
+    data: processData,
     isPending,
-    isSuccess,
     isError,
   } = useProcessImage();
 
@@ -34,16 +39,26 @@ export const PlantCard = ({
     processImage({ image: imageUrl });
   };
 
+  // Quality issues come from processImage response
+  const hasQualityIssues = processData && !processData.is_acceptable;
+  const isSuccess = processData?.status === "success";
+
   return (
     <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6 w-full max-w-lg lg:max-w-2xl flex flex-col items-center">
       <div className="w-full aspect-4/3 rounded-[10px] mb-4 sm:mb-6 overflow-hidden flex items-center justify-center bg-gray-100 relative">
         {isLoading || isPending ? (
           <Loader />
-        ) : (
+        ) : imageUrl ? (
           <img
-            src={imageUrl || DEFAULT_IMAGE}
+            src={imageUrl}
             alt="Plant"
             className="w-full h-full object-cover"
+          />
+        ) : (
+          <img
+            src={PlantPlaceholder}
+            alt="Upload a plant"
+            className="w-full h-full object-cover rounded-[10px]"
           />
         )}
 
@@ -59,6 +74,13 @@ export const PlantCard = ({
           </div>
         )}
       </div>
+
+      {/* Quality warning - shown after processImage returns with issues */}
+      {hasQualityIssues && (
+        <p className="text-amber-600 text-sm mb-4">
+          ⚠ {processData.issues.map((i) => ISSUE_MESSAGES[i] || i).join(", ")}
+        </p>
+      )}
 
       <div
         className={`flex flex-col sm:flex-row gap-3 sm:gap-4 w-full ${

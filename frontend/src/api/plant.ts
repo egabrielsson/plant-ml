@@ -4,7 +4,7 @@ import type {
   ProcessImageResponse,
 } from "@/types";
 
-// POST request to the backend to process the image
+// POST request to the backend to process the image (includes quality check)
 export const processImage = async (data: ProcessImageRequest): Promise<ProcessImageResponse> => {
   const response = await fetch("/api/process-image/", {
     method: "POST",
