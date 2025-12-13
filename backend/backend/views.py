@@ -4,7 +4,7 @@ import string
 import base64
 import cv2
 import numpy as np
-
+import requests
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -149,3 +149,33 @@ def decode_base64_image(data_url):
     img_bytes = base64.b64decode(data_url)
     img_array = np.frombuffer(img_bytes, dtype=np.uint8)
     return cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+
+@csrf_exempt
+def predict_plant(request):
+    """Proxy request to ML service for plant prediction."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+    
+    try:
+        if 'file' not in request.FILES:
+            return JsonResponse({'error': 'No file provided'}, status=400)
+        
+        uploaded_file = request.FILES['file']
+        
+        # Forward the file to ML service
+        files = {'file': (uploaded_file.name, uploaded_file.read(), uploaded_file.content_type)}
+        ml_service_url = "http://ml:9000/predict"
+        
+        response = requests.post(ml_service_url, files=files, timeout=30)
+        
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            return JsonResponse({
+                'error': f'ML service error: {response.text}'
+            }, status=response.status_code)
+    
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({'error': f'Failed to connect to ML service: {str(e)}'}, status=500)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
