@@ -9,6 +9,8 @@ type PlantCardProps = {
   isLoading?: boolean;
   onCameraStart: () => void;
   onUpload: () => void;
+  onSubmit?: () => void;
+  showActionButtons?: boolean;
 };
 
 const ISSUE_MESSAGES: Record<string, string> = {
@@ -23,6 +25,8 @@ export const PlantCard = ({
   isLoading = false,
   onCameraStart,
   onUpload,
+  onSubmit,
+  showActionButtons = false,
 }: PlantCardProps) => {
   const hasImage = !!imageUrl;
   return (
@@ -45,33 +49,35 @@ export const PlantCard = ({
         )}
       </div>
 
-
-
-      <div
-        className={`flex flex-col sm:flex-row gap-3 sm:gap-4 w-full sm:justify-center`}
-      >
-        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 w-full sm:w-auto">
+      <div className="flex flex-row gap-3 sm:gap-4 w-full justify-center">
+        {showActionButtons && hasImage && onSubmit ? (
           <button
-            className={`w-full sm:w-auto px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit ${
-              hasImage
-                ? "bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
-                : "bg-primary text-white hover:bg-primary-hover"
-            }`}
-            onClick={onCameraStart}
+            onClick={onSubmit}
             disabled={isLoading}
+            className="flex-1 sm:flex-none px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium cursor-pointer border-none transition-all duration-200 bg-primary text-white hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Take photo
+            {isLoading ? "Identifying..." : "Identify Plant"}
           </button>
-          <button
-            className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
-            onClick={onUpload}
-            disabled={isLoading}
-          >
-            Upload image
-          </button>
-        </div>
+        ) : null}
+        <button
+          className={`flex-1 sm:flex-none px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit ${
+            hasImage
+              ? "bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
+              : "bg-primary text-white hover:bg-primary-hover"
+          }`}
+          onClick={onCameraStart}
+          disabled={isLoading}
+        >
+          Take photo
+        </button>
+        <button
+          className="flex-1 sm:flex-none px-6 sm:px-8 py-3 rounded-lg text-sm sm:text-base font-medium cursor-pointer border-none transition-all duration-200 font-inherit bg-[#f0f0f0] text-[#363533] hover:bg-[#e8e7e5]"
+          onClick={onUpload}
+          disabled={isLoading}
+        >
+          Upload image
+        </button>
       </div>
     </div>
   );
 };
-
