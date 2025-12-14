@@ -117,7 +117,7 @@ def clear_cache():
     _prototypes_cache = None
 
 
-def predict_species(image_path, model, species_map, index_to_id, top_k=5, prototypes=None, thresholds=None):
+def predict_species(image_path=None, model=None, species_map=None, index_to_id=None, top_k=5, prototypes=None, thresholds=None, pil_image=None):
     if prototypes is None or thresholds is None:
         prototypes, thresholds = load_prototypes()
     
@@ -127,7 +127,13 @@ def predict_species(image_path, model, species_map, index_to_id, top_k=5, protot
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
     
-    image = Image.open(image_path).convert('RGB')
+    # Accept either a file path or a PIL image directly
+    if pil_image is not None:
+        image = pil_image.convert('RGB')
+    elif image_path is not None:
+        image = Image.open(image_path).convert('RGB')
+    else:
+        raise ValueError("Either image_path or pil_image must be provided")
     image_tensor = transform(image).unsqueeze(0)
     
     with torch.no_grad():
