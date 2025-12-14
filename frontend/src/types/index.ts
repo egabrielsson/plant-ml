@@ -28,3 +28,21 @@ export type PlantPrediction = {
   species_id: string;
   confidence: number;
 };
+
+export type PredictionItem = {
+  prediction_id: string;
+  rank: number;
+  species_id: string;
+  species_name: string;
+  confidence: number;
+};
+
+export type PredictionGroup = {
+  prediction_id: string;
+  created_at: string;
+  predictions: PredictionItem[];
+};
+
+export type MyPredictionsResponse = {
+  predictions: PredictionGroup[];
+};

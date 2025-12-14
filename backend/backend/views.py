@@ -2,6 +2,7 @@ import json
 import random
 import string
 import base64
+import uuid
 import cv2
 import numpy as np
 import requests
@@ -9,7 +10,7 @@ import requests
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
-from .models import User
+from .models import User, Prediction
 
 def health_check(request):
     """Simple health check endpoint"""
@@ -116,11 +117,33 @@ def process_image_quality(img):
 
 @csrf_exempt
 def predict_plant(request):
-    """Proxy request to ML service for plant prediction with image quality processing."""
+    """Proxy request to ML service for plant prediction with image quality processing and database storage."""
     if request.method != "POST":
         return JsonResponse({"error": "POST request required"}, status=405)
     
     try:
+        user_id = None
+        if 'userId' in request.POST:
+            user_id = request.POST.get('userId', '').strip()
+        else:
+            try:
+                data = json.loads(request.body) if hasattr(request, 'body') and request.body else {}
+                user_id = data.get('userId', '').strip()
+            except (json.JSONDecodeError, AttributeError):
+                pass
+        
+        if not user_id:
+            return JsonResponse({'error': 'userId is required'}, status=400)
+        
+        if len(user_id) != 16:
+            return JsonResponse({'error': 'Invalid userId format'}, status=400)
+        
+        # Validate user exists
+        try:
+            user = User.objects.get(user_id=user_id)
+        except User.DoesNotExist:
+            return JsonResponse({'error': 'User not found'}, status=404)
+        
         if 'file' not in request.FILES:
             return JsonResponse({'error': 'No file provided'}, status=400)
         
@@ -137,9 +160,12 @@ def predict_plant(request):
         # Process image quality using the same logic as process_image route
         issues, is_acceptable = process_image_quality(img)
         
-        # Log quality issues if any (but don't block the prediction)
-        if issues:
-            print(f"Image quality issues detected: {issues}")
+        # Return if image quality is not acceptable
+        if not is_acceptable:
+            return JsonResponse({
+                'error': 'Image quality is too low for accurate prediction',
+                'quality_warnings': issues
+            }, status=400)
         
         # Reset file pointer for forwarding to ML service
         uploaded_file.seek(0)
@@ -152,6 +178,22 @@ def predict_plant(request):
         
         if response.status_code == 200:
             result = response.json()
+            predictions = result.get('predictions', [])
+            
+            # Generate a single prediction_id for all predictions in this group
+            prediction_id = uuid.uuid4()
+            
+            # Store the predictions
+            for pred in predictions:
+                Prediction.objects.create(
+                    prediction_id=prediction_id,
+                    user=user,
+                    rank=pred.get('rank'),
+                    species_id=str(pred.get('species_id', '')),
+                    species_name=pred.get('species_name', ''),
+                    confidence=pred.get('confidence', 0.0)
+                )
+            
             # Optionally include quality information in the response
             if issues:
                 result['quality_warnings'] = issues
@@ -163,5 +205,56 @@ def predict_plant(request):
     
     except requests.exceptions.RequestException as e:
         return JsonResponse({'error': f'Failed to connect to ML service: {str(e)}'}, status=500)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+def get_my_predictions(request):
+    """Retrieve all predictions for a user, grouped by prediction_id."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+    
+    try:
+        user_id = request.GET.get('userId', '').strip()
+        
+        if not user_id:
+            return JsonResponse({'error': 'userId is required'}, status=400)
+        
+        if len(user_id) != 16:
+            return JsonResponse({'error': 'Invalid userId format'}, status=400)
+        
+        # Validate user exists
+        try:
+            user = User.objects.get(user_id=user_id)
+        except User.DoesNotExist:
+            return JsonResponse({'error': 'User not found'}, status=404)
+        
+        # Get all predictions
+        predictions = Prediction.objects.filter(user=user).order_by('-created_at', 'rank')
+        
+        # Group predictions
+        grouped_predictions = {}
+        for pred in predictions:
+            pred_id = str(pred.prediction_id)
+            if pred_id not in grouped_predictions:
+                grouped_predictions[pred_id] = {
+                    'prediction_id': pred_id,
+                    'created_at': pred.created_at.isoformat(),
+                    'predictions': []
+                }
+            
+            grouped_predictions[pred_id]['predictions'].append({
+                'rank': pred.rank,
+                'species_id': pred.species_id,
+                'species_name': pred.species_name,
+                'confidence': pred.confidence
+            })
+        
+        result = list(grouped_predictions.values())
+        result.sort(key=lambda x: x['created_at'], reverse=True)
+        
+        return JsonResponse({'predictions': result}, status=200)
+    
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

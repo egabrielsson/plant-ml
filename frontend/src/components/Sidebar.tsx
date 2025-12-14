@@ -92,6 +92,11 @@ export const Sidebar = () => {
               isActive={isActive("/identify")}
               onClick={() => handleNavigate("/identify")}
             />
+            <NavButton
+              label="My Predictions"
+              isActive={isActive("/predictions")}
+              onClick={() => handleNavigate("/predictions")}
+            />
             {isAdmin && (
               <NavButton
                 label="Admin Panel"
@@ -120,6 +125,11 @@ export const Sidebar = () => {
             label="Identify Plant"
             isActive={isActive("/identify")}
             onClick={() => handleNavigate("/identify")}
+          />
+          <NavButton
+            label="My Predictions"
+            isActive={isActive("/predictions")}
+            onClick={() => handleNavigate("/predictions")}
           />
           {isAdmin && (
             <NavButton
