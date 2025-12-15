@@ -2,14 +2,15 @@ import json
 import random
 import string
 import base64
+import uuid
 import cv2
 import numpy as np
-
+import requests
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
-from .models import User
+from .models import User, Prediction
 
 def health_check(request):
     """Simple health check endpoint"""
@@ -79,69 +80,6 @@ def upload_view(request):
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
 
-@csrf_exempt
-def process_image(request):
-    if request.method != "POST":
-        return JsonResponse({"error": "POST request required"}, status=405)
-
-    try:
-        data = json.loads(request.body)
-        image_data = data.get("image")
-        
-        if not image_data:
-            return JsonResponse({"error": "No image data provided"}, status=400)
-
-        # Decode and check image quality first
-        img = decode_base64_image(image_data)
-        if img is None:
-            return JsonResponse({"error": "Could not decode image"}, status=400)
-
-        issues = []
-        
-        # Resolution check (min 224x224 for ML models)
-        h, w = img.shape[:2]
-        if h < 224 or w < 224:
-            issues.append("low_resolution")
-        
-        # Convert to grayscale for analysis
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        
-        # Blur detection (Laplacian variance)
-        laplacian_var = cv2.Laplacian(gray, cv2.CV_64F).var()
-        if laplacian_var < 100:
-            issues.append("too_blurry")
-        
-        # Brightness check (mean intensity)
-        brightness = np.mean(gray)
-        if brightness < 40:
-            issues.append("too_dark")
-        elif brightness > 220:
-            issues.append("too_bright")
-
-        # If quality issues, return early with warning (not blocking)
-        if issues:
-            return JsonResponse({
-                "status": "quality_warning",
-                "is_acceptable": False,
-                "issues": issues,
-                "message": "Image quality issues detected"
-            }, status=200)
-
-        # Quality OK - proceed with ML model processing
-        print(f"Received image: {image_data[:50]}...")
-        
-        return JsonResponse({
-            "status": "success",
-            "is_acceptable": True,
-            "issues": [],
-            "message": "Image processed successfully"
-        }, status=200)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
-
-
 def decode_base64_image(data_url):
     """Decode base64 image data URL to OpenCV image."""
     if "," in data_url:
@@ -149,3 +87,174 @@ def decode_base64_image(data_url):
     img_bytes = base64.b64decode(data_url)
     img_array = np.frombuffer(img_bytes, dtype=np.uint8)
     return cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+
+
+def process_image_quality(img):
+    """
+    Check image quality: resolution (min 224x224), blur (Laplacian < 50), brightness (40-220).
+    Returns (issues_list, is_acceptable).
+    """
+    issues = []
+    
+    h, w = img.shape[:2]
+    if h < 224 or w < 224:
+        issues.append("low_resolution")
+    
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    
+    laplacian_var = cv2.Laplacian(gray, cv2.CV_64F).var()
+    if laplacian_var < 50:
+        issues.append("too_blurry")
+    
+    brightness = np.mean(gray)
+    if brightness < 40:
+        issues.append("too_dark")
+    elif brightness > 220:
+        issues.append("too_bright")
+    
+    is_acceptable = len(issues) == 0
+    return issues, is_acceptable
+
+@csrf_exempt
+def predict_plant(request):
+    """Proxy request to ML service for plant prediction with image quality processing and database storage."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+    
+    try:
+        user_id = None
+        if 'userId' in request.POST:
+            user_id = request.POST.get('userId', '').strip()
+        else:
+            try:
+                data = json.loads(request.body) if hasattr(request, 'body') and request.body else {}
+                user_id = data.get('userId', '').strip()
+            except (json.JSONDecodeError, AttributeError):
+                pass
+        
+        if not user_id:
+            return JsonResponse({'error': 'userId is required'}, status=400)
+        
+        if len(user_id) != 16:
+            return JsonResponse({'error': 'Invalid userId format'}, status=400)
+        
+        # Validate user exists
+        try:
+            user = User.objects.get(user_id=user_id)
+        except User.DoesNotExist:
+            return JsonResponse({'error': 'User not found'}, status=404)
+        
+        if 'file' not in request.FILES:
+            return JsonResponse({'error': 'No file provided'}, status=400)
+        
+        uploaded_file = request.FILES['file']
+        
+        # Read file content and convert to OpenCV image for quality processing
+        file_content = uploaded_file.read()
+        img_array = np.frombuffer(file_content, dtype=np.uint8)
+        img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+        
+        if img is None:
+            return JsonResponse({'error': 'Could not decode image'}, status=400)
+        
+        # Process image quality using the same logic as process_image route
+        issues, is_acceptable = process_image_quality(img)
+        
+        # Return if image quality is not acceptable
+        if not is_acceptable:
+            return JsonResponse({
+                'error': 'Image quality is too low for accurate prediction',
+                'quality_warnings': issues
+            }, status=400)
+        
+        # Reset file pointer for forwarding to ML service
+        uploaded_file.seek(0)
+        
+        # Forward the file to ML service
+        files = {'file': (uploaded_file.name, uploaded_file.read(), uploaded_file.content_type)}
+        ml_service_url = "http://ml:9000/predict"
+        
+        response = requests.post(ml_service_url, files=files, timeout=30)
+        
+        if response.status_code == 200:
+            result = response.json()
+            predictions = result.get('predictions', [])
+            
+            # Generate a single prediction_id for all predictions in this group
+            prediction_id = uuid.uuid4()
+            
+            # Store the predictions
+            for pred in predictions:
+                Prediction.objects.create(
+                    prediction_id=prediction_id,
+                    user=user,
+                    rank=pred.get('rank'),
+                    species_id=str(pred.get('species_id', '')),
+                    species_name=pred.get('species_name', ''),
+                    confidence=pred.get('confidence', 0.0)
+                )
+            
+            # Optionally include quality information in the response
+            if issues:
+                result['quality_warnings'] = issues
+            return JsonResponse(result, status=200)
+        else:
+            return JsonResponse({
+                'error': f'ML service error: {response.text}'
+            }, status=response.status_code)
+    
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({'error': f'Failed to connect to ML service: {str(e)}'}, status=500)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+def get_my_predictions(request):
+    """Retrieve all predictions for a user, grouped by prediction_id."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+    
+    try:
+        user_id = request.GET.get('userId', '').strip()
+        
+        if not user_id:
+            return JsonResponse({'error': 'userId is required'}, status=400)
+        
+        if len(user_id) != 16:
+            return JsonResponse({'error': 'Invalid userId format'}, status=400)
+        
+        # Validate user exists
+        try:
+            user = User.objects.get(user_id=user_id)
+        except User.DoesNotExist:
+            return JsonResponse({'error': 'User not found'}, status=404)
+        
+        # Get all predictions
+        predictions = Prediction.objects.filter(user=user).order_by('-created_at', 'rank')
+        
+        # Group predictions
+        grouped_predictions = {}
+        for pred in predictions:
+            pred_id = str(pred.prediction_id)
+            if pred_id not in grouped_predictions:
+                grouped_predictions[pred_id] = {
+                    'prediction_id': pred_id,
+                    'created_at': pred.created_at.isoformat(),
+                    'predictions': []
+                }
+            
+            grouped_predictions[pred_id]['predictions'].append({
+                'rank': pred.rank,
+                'species_id': pred.species_id,
+                'species_name': pred.species_name,
+                'confidence': pred.confidence
+            })
+        
+        result = list(grouped_predictions.values())
+        result.sort(key=lambda x: x['created_at'], reverse=True)
+        
+        return JsonResponse({'predictions': result}, status=200)
+    
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)

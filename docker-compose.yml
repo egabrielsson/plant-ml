@@ -16,6 +16,8 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+    env_file:
+      - ./backend/.env
 
   frontend:
     build:
@@ -30,6 +32,23 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-development}
       - VITE_BACKEND_URL=${VITE_BACKEND_URL:-http://backend:8000}
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - app-network
+    
+  ml:
+    build:
+      context: ./ml
+      dockerfile: Dockerfile
+    container_name: ml-service
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./ml:/app
+    environment:
+      - MODEL_PATH=/app/models
     depends_on:
       - backend
     restart: unless-stopped

@@ -92,6 +92,11 @@ export const Sidebar = () => {
               isActive={isActive("/identify")}
               onClick={() => handleNavigate("/identify")}
             />
+            <NavButton
+              label="My Predictions"
+              isActive={isActive("/predictions")}
+              onClick={() => handleNavigate("/predictions")}
+            />
             {isAdmin && (
               <NavButton
                 label="Admin Panel"
@@ -104,7 +109,7 @@ export const Sidebar = () => {
       </div>
 
       {/* Desktop: Sidebar */}
-      <div className="hidden md:flex w-64 min-h-screen bg-primary flex-col p-4 shrink-0">
+      <div className="hidden md:flex w-64 h-screen sticky top-0 bg-primary flex-col p-4 shrink-0">
         <div className="mb-8 pt-4">
           <h1 className="text-2xl font-bold text-white text-center">
             Plantcare
@@ -120,6 +125,11 @@ export const Sidebar = () => {
             label="Identify Plant"
             isActive={isActive("/identify")}
             onClick={() => handleNavigate("/identify")}
+          />
+          <NavButton
+            label="My Predictions"
+            isActive={isActive("/predictions")}
+            onClick={() => handleNavigate("/predictions")}
           />
           {isAdmin && (
             <NavButton

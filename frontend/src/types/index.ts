@@ -17,9 +17,32 @@ export type ApiError = {
 export type AuthResponse = {
   user_id: string;
   is_admin: boolean;
-
 };
 
 export type LoginRequest = {
   user_id: string;
+};
+
+export type PlantPrediction = {
+  species_name: string;
+  species_id: string;
+  confidence: number;
+};
+
+export type PredictionItem = {
+  prediction_id: string;
+  rank: number;
+  species_id: string;
+  species_name: string;
+  confidence: number;
+};
+
+export type PredictionGroup = {
+  prediction_id: string;
+  created_at: string;
+  predictions: PredictionItem[];
+};
+
+export type MyPredictionsResponse = {
+  predictions: PredictionGroup[];
 };

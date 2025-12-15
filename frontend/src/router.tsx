@@ -9,6 +9,7 @@ import { MyAccountScreen } from "@/screens/MyAccountScreen";
 import { ScanPlantScreen } from "@/screens/ScanPlantScreen";
 import { AdminScreen } from "@/screens/AdminScreen";
 import { AppLayout } from "@/components/AppLayout";
+import { MyPredictionsScreen } from "@/screens/MyPredictionsScreen";
 
 // Root layout
 const rootRoute = createRootRoute({
@@ -43,6 +44,13 @@ const identifyRoute = createRoute({
   component: ScanPlantScreen,
 });
 
+// My Predictions route
+const myPredictionsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "/predictions",
+  component: MyPredictionsScreen,
+});
+
 // Admin route
 const adminRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
@@ -53,7 +61,12 @@ const adminRoute = createRoute({
 // Create route tree
 const routeTree = rootRoute.addChildren([
   authRoute,
-  appLayoutRoute.addChildren([myAccountRoute, identifyRoute, adminRoute]),
+  appLayoutRoute.addChildren([
+    myAccountRoute,
+    identifyRoute,
+    myPredictionsRoute,
+    adminRoute,
+  ]),
 ]);
 
 // Create and export router
