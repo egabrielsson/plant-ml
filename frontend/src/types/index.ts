@@ -1,3 +1,19 @@
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'user';
+  avatar?: string;
+}
+
+export enum View {
+  LANDING = 'LANDING',
+  LOGIN = 'LOGIN',
+  SCANNER = 'SCANNER',
+  GARDEN = 'GARDEN',
+  ADMIN = 'ADMIN'
+}
+
 export type ProcessImageRequest = {
   image: string;
 };
@@ -9,19 +25,15 @@ export type ProcessImageResponse = {
   issues: string[];
 };
 
-export type ApiError = {
+export interface LoginRequest {
+  user_id: string;
+}
+
+export interface AuthResponse extends User {}
+
+export interface ApiError {
   error: string;
-};
-
-// Auth types
-export type AuthResponse = {
-  user_id: string;
-  is_admin: boolean;
-};
-
-export type LoginRequest = {
-  user_id: string;
-};
+}
 
 export type PlantPrediction = {
   species_name: string;

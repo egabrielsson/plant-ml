@@ -1,4 +1,4 @@
-import type { ApiError, AuthResponse, LoginRequest } from "@/types";
+import type { ApiError, AuthResponse, LoginRequest } from "../types";
 
 // POST request to register a new user
 export const registerUser = async (): Promise<AuthResponse> => {
