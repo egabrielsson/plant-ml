@@ -27,6 +27,10 @@ def generate_user_id():
     return ''.join(random.choice(chars) for _ in range(16))
 
 
+# Hardcoded admin user ID (16 chars). Only this user is treated as admin.
+ADMIN_USER_ID = "ADMINUSERID12345"
+
+
 @csrf_exempt
 def register_view(request):
     """Create a new user with a generated 16-digit ID"""
@@ -39,7 +43,10 @@ def register_view(request):
     while User.objects.filter(user_id=user_id).exists():
         user_id = generate_user_id()
 
-    user = User.objects.create(user_id=user_id)
+    user = User.objects.create(
+        user_id=user_id,
+        is_admin=(user_id == ADMIN_USER_ID)
+    )
     return JsonResponse({"user_id": user_id, "is_admin": user.is_admin}, status=201)
 
 
@@ -60,9 +67,45 @@ def login_view(request):
 
     try:
         user = User.objects.get(user_id=user_id)
+        # Enforce hardcoded admin flag on every login
+        if user_id == ADMIN_USER_ID and not user.is_admin:
+            user.is_admin = True
+            user.save(update_fields=["is_admin"])
+        if user_id != ADMIN_USER_ID and user.is_admin:
+            user.is_admin = False
+            user.save(update_fields=["is_admin"])
         return JsonResponse({"user_id": user.user_id, "is_admin": user.is_admin}, status=200)
     except User.DoesNotExist:
+        # Auto-provision the hardcoded admin if it doesn't exist yet
+        if user_id == ADMIN_USER_ID:
+            user = User.objects.create(user_id=user_id, is_admin=True)
+            return JsonResponse({"user_id": user.user_id, "is_admin": True}, status=200)
         return JsonResponse({"error": "User not found"}, status=404)
+
+@csrf_exempt
+def me_view(request):
+    """Get current user info based on userId query param"""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+    
+    try:
+        user_id = request.GET.get('userId', '').strip()
+        
+        if not user_id or len(user_id) != 16:
+            return JsonResponse({"error": "Invalid userId"}, status=400)
+        
+        try:
+            user = User.objects.get(user_id=user_id)
+            # Always enforce hardcoded admin status based on ADMIN_USER_ID
+            is_admin = (user_id == ADMIN_USER_ID)
+            return JsonResponse({
+                "user_id": user.user_id,
+                "is_admin": is_admin
+            }, status=200)
+        except User.DoesNotExist:
+            return JsonResponse({"error": "User not found"}, status=404)
+    except Exception as e:
+        return JsonResponse({"error": str(e)}, status=500)
 
 @csrf_exempt
 def upload_view(request):

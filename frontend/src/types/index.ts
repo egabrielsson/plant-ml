@@ -1,3 +1,8 @@
+export interface AuthResponse {
+  user_id: string;
+  is_admin: boolean;
+}
+
 export type ProcessImageRequest = {
   image: string;
 };
@@ -9,19 +14,13 @@ export type ProcessImageResponse = {
   issues: string[];
 };
 
-export type ApiError = {
+export interface LoginRequest {
+  user_id: string;
+}
+
+export interface ApiError {
   error: string;
-};
-
-// Auth types
-export type AuthResponse = {
-  user_id: string;
-  is_admin: boolean;
-};
-
-export type LoginRequest = {
-  user_id: string;
-};
+}
 
 export type PlantPrediction = {
   species_name: string;

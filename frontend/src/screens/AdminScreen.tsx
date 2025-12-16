@@ -12,7 +12,7 @@ export const AdminScreen = () => {
 
   useEffect(() => {
     if (!userId) {
-      navigate({ to: "/" });
+      navigate({ to: "/auth" });
     } else if (!isAdmin) {
       navigate({ to: "/account" });
     }
