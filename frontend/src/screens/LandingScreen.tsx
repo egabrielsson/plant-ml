@@ -33,12 +33,6 @@ export const LandingScreen: React.FC = () => {
             >
               {isLoggedIn ? 'Start Identifying' : 'Get Started'}
             </button>
-            <button 
-              onClick={() => navigate({ to: isLoggedIn ? '/predictions' : '/auth' })}
-              className="px-8 py-4 bg-white text-emerald-700 border border-emerald-100 rounded-2xl font-semibold hover:bg-emerald-50 hover:border-emerald-200 transition-all shadow-sm hover:shadow-md"
-            >
-              {isLoggedIn ? 'My Predictions' : 'Sign In'}
-            </button>
           </div>
         </div>
         <div className="md:w-1/2 relative group perspective-1000">
