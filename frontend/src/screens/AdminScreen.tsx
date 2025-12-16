@@ -41,12 +41,22 @@ export const AdminScreen: React.FC = () => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/admin/models');
+        const userId = localStorage.getItem('userId');
+        if (!userId || userId.length !== 16) {
+          throw new Error('Missing or invalid userId');
+        }
+        const res = await fetch(`/api/admin/models/?userId=${encodeURIComponent(userId)}`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
         if (!res.ok) throw new Error(`Failed to load models (${res.status})`);
         const data = await res.json();
         if (Array.isArray(data) && data.length) {
           setModels(data as ModelVersion[]);
         }
+
       } catch (e: any) {
         setError(e.message || 'Unable to load models');
       } finally {

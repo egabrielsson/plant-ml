@@ -12,6 +12,31 @@ from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
 from .models import User, Prediction
 
+# Mock model registry data (replace with real DB when ready)
+MOCK_MODEL_VERSIONS = [
+    {
+        "versionId": "v2.2.7",
+        "timestamp": "2025-12-12T08:30:00Z",
+        "accuracy": 98.9,
+        "topK": 5,
+        "status": "ACTIVE",
+    },
+    {
+        "versionId": "v2.2.6",
+        "timestamp": "2025-12-10T14:12:00Z",
+        "accuracy": 98.5,
+        "topK": 5,
+        "status": "INACTIVE",
+    },
+    {
+        "versionId": "v2.2.5",
+        "timestamp": "2025-12-08T09:01:00Z",
+        "accuracy": 98.3,
+        "topK": 3,
+        "status": "INACTIVE",
+    },
+]
+
 def health_check(request):
     """Simple health check endpoint"""
     return JsonResponse({
@@ -301,3 +326,19 @@ def get_my_predictions(request):
     
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+@csrf_exempt
+def admin_models_view(request):
+    """Return list of model versions for admin. Currently served from mock data."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    # Admin gate using hardcoded admin id for now
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    return JsonResponse(MOCK_MODEL_VERSIONS, safe=False, status=200)
