@@ -34,5 +34,12 @@ body {
 
 button:focus,
 button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+
+/* Mobile Chrome tap highlight (optional) */
+button {
+  -webkit-tap-highlight-color: transparent;
 }

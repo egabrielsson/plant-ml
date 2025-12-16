@@ -37,7 +37,7 @@ const NavItem: React.FC<NavItemProps> = ({
     <button
       onClick={() => onNavigate(path)}
       disabled={isLocked}
-      className={`group relative flex items-center gap-2 px-4 py-2 rounded-full font-medium text-sm transition-all duration-300
+      className={`group relative cursor-pointer flex items-center gap-2 px-4 py-2 rounded-full font-medium text-sm transition-all duration-300
         ${isActive 
           ? 'bg-white text-emerald-700 shadow-sm ring-1 ring-black/5' 
           : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/50'}
