@@ -13,6 +13,7 @@ import { AdminScreen } from "@/screens/AdminScreen";
 import { AppLayout } from "@/components/AppLayout";
 import { MyPredictionsScreen } from "@/screens/MyPredictionsScreen";
 import { NavBar } from "@/components/NavBar";
+import { getCurrentUser } from "./api/auth";
 
 // Root layout with NavBar
 const rootRoute = createRootRoute({
@@ -84,7 +85,8 @@ const adminRoute = createRoute({
   path: "/admin",
   component: AdminScreen,
   beforeLoad: () => {
-    const isAdmin = localStorage.getItem("isAdmin") === "true";
+    const user = getCurrentUser(localStorage.getItem("userId") || "");
+    const isAdmin = user.then((u) => u?.is_admin).catch(() => false);
     if (!isAdmin) {
       throw redirect({ to: "/account" });
     }

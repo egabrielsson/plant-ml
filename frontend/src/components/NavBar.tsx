@@ -86,7 +86,6 @@ export const NavBar: React.FC = () => {
 
   const handleLogout = () => {
     localStorage.removeItem('userId');
-    localStorage.removeItem('isAdmin');
     navigate({ to: '/auth' });
     setMobileMenuOpen(false);
   };
