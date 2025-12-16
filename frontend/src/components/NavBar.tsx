@@ -104,7 +104,6 @@ export const NavBar: React.FC = () => {
 
             {/* Desktop Nav Items */}
             <div className="hidden md:flex items-center gap-1 bg-slate-100/50 p-1 rounded-full border border-white/50">
-              <NavItem path="/" label="Home" icon={UserIcon} currentPath={location.pathname} isLoggedIn={!!userId} isAdmin={isAdmin} onNavigate={handleNavigation} />
               <NavItem path="/identify" label="Identify" icon={Leaf} protectedRoute currentPath={location.pathname} isLoggedIn={!!userId} isAdmin={isAdmin} onNavigate={handleNavigation} />
               <NavItem path="/predictions" label="Predictions" icon={Heart} protectedRoute currentPath={location.pathname} isLoggedIn={!!userId} isAdmin={isAdmin} onNavigate={handleNavigation} />
               <NavItem path="/account" label="Account" icon={UserIcon} protectedRoute currentPath={location.pathname} isLoggedIn={!!userId} isAdmin={isAdmin} onNavigate={handleNavigation} />
