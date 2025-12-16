@@ -59,7 +59,7 @@ export const LandingScreen: React.FC = () => {
                   <Shield size={24} />
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">98.4% Accuracy</h3>
-                <p className="text-slate-500 leading-relaxed">State-of-the-art ResNet50 model fine-tuned on over 15,000 professionally labeled botanical images.</p>
+                <p className="text-slate-500 leading-relaxed">State-of-the-art ResNet50 model fine-tuned on over 300,000 professionally labeled botanical images.</p>
             </div>
             <div className="space-y-4 p-6 rounded-2xl bg-slate-50/50 hover:bg-slate-50 transition-colors">
                 <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-center text-emerald-600">

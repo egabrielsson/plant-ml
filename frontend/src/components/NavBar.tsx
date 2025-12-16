@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { User as UserIcon, Leaf, Heart, Shield, LogOut, Menu, X, Lock } from 'lucide-react';
 import { useNavigate, useLocation } from '@tanstack/react-router';
+import { getCurrentUser } from '@/api/auth';
 
 interface NavItemProps {
   path: string;
@@ -61,11 +62,15 @@ export const NavBar: React.FC = () => {
     const storedId = localStorage.getItem('userId');
     if (storedId && storedId.length === 16) {
       setUserId(storedId);
+      // Fetch admin status from backend, never trust localStorage
+      getCurrentUser(storedId)
+        .then(user => setIsAdmin(user.is_admin))
+        .catch(() => setIsAdmin(false));
     } else {
       localStorage.removeItem('userId');
       setUserId(null);
+      setIsAdmin(false);
     }
-    setIsAdmin(localStorage.getItem('isAdmin') === 'true');
   }, [location.pathname]);
 
   const handleNavigation = (path: string) => {

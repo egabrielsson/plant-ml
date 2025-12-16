@@ -29,3 +29,17 @@ export const loginUser = async (data: LoginRequest): Promise<AuthResponse> => {
 
   return response.json();
 };
+
+// GET request to fetch current user info (admin status from server)
+export const getCurrentUser = async (userId: string): Promise<AuthResponse> => {
+  const response = await fetch(`/api/me/?userId=${userId}`, {
+    method: "GET",
+  });
+
+  if (!response.ok) {
+    const errorData = (await response.json()) as ApiError;
+    throw new Error(errorData.error || "Failed to fetch user info");
+  }
+
+  return response.json();
+};

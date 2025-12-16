@@ -14,7 +14,6 @@ export const AuthScreen: React.FC = () => {
 
   const onLogin = (user: AuthResponse) => {
     localStorage.setItem('userId', user.user_id);
-    localStorage.setItem('isAdmin', user.is_admin ? 'true' : 'false');
     navigate({ to: '/identify' });
   };
 
@@ -25,7 +24,11 @@ export const AuthScreen: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const user = await loginUser({ user_id: userId });
+      const trimmedId = userId.trim();
+      if (trimmedId.length !== 16) {
+        throw new Error('User ID must be exactly 16 characters.');
+      }
+      const user = await loginUser({ user_id: trimmedId });
       onLogin(user);
     } catch (err: any) {
       setError(err.message || 'Login failed. Please check your User ID.');
@@ -39,8 +42,9 @@ export const AuthScreen: React.FC = () => {
     setIsLoading(true);
     try {
       const user = await registerUser();
-      setRegisteredId(user.user_id);
-      setUserId(user.user_id);
+      const newId = user.user_id.trim();
+      setRegisteredId(newId);
+      setUserId(newId);
       onLogin(user);
     } catch (err: any) {
       setError(err.message || 'Registration failed.');
