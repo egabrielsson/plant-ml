@@ -12,7 +12,7 @@ export const MyAccountScreen = () => {
 
   useEffect(() => {
     if (!userId) {
-      navigate({ to: "/" });
+      navigate({ to: "/auth" });
     }
   }, [navigate, userId]);
 
@@ -26,7 +26,7 @@ export const MyAccountScreen = () => {
 
   const handleSignOut = () => {
     localStorage.removeItem("userId");
-    navigate({ to: "/" });
+    navigate({ to: "/auth" });
   };
 
   if (!userId) {

@@ -14,7 +14,7 @@ export const MyPredictionsScreen = () => {
   useEffect(() => {
     const userId = localStorage.getItem("userId");
     if (!userId) {
-      navigate({ to: "/" });
+      navigate({ to: "/auth" });
     }
   }, [navigate]);
 

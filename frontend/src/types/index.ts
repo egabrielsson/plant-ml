@@ -1,17 +1,6 @@
-export interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: 'admin' | 'user';
-  avatar?: string;
-}
-
-export enum View {
-  LANDING = 'LANDING',
-  LOGIN = 'LOGIN',
-  SCANNER = 'SCANNER',
-  GARDEN = 'GARDEN',
-  ADMIN = 'ADMIN'
+export interface AuthResponse {
+  user_id: string;
+  is_admin: boolean;
 }
 
 export type ProcessImageRequest = {
@@ -28,8 +17,6 @@ export type ProcessImageResponse = {
 export interface LoginRequest {
   user_id: string;
 }
-
-export interface AuthResponse extends User {}
 
 export interface ApiError {
   error: string;

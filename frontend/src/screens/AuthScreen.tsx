@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Leaf, ArrowRight, Loader2, User as UserIcon } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
-import type { User } from '../types';
+import type { AuthResponse } from '../types';
 import { loginUser, registerUser } from '../api/auth';
 
 export const AuthScreen: React.FC = () => {
@@ -12,8 +12,9 @@ export const AuthScreen: React.FC = () => {
   const [error, setError] = useState('');
   const [registeredId, setRegisteredId] = useState<string | null>(null);
 
-  const onLogin = (user: User) => {
-    localStorage.setItem('userId', user.id);
+  const onLogin = (user: AuthResponse) => {
+    localStorage.setItem('userId', user.user_id);
+    localStorage.setItem('isAdmin', user.is_admin ? 'true' : 'false');
     navigate({ to: '/identify' });
   };
 
@@ -38,8 +39,8 @@ export const AuthScreen: React.FC = () => {
     setIsLoading(true);
     try {
       const user = await registerUser();
-      setRegisteredId(user.id);
-      setUserId(user.id);
+      setRegisteredId(user.user_id);
+      setUserId(user.user_id);
       onLogin(user);
     } catch (err: any) {
       setError(err.message || 'Registration failed.');
