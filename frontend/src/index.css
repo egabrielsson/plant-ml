@@ -25,6 +25,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   background-color: #f9f8f6;
+  padding-top: 100px;
 }
 
 #root {
