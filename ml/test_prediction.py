@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 from collections import defaultdict
-from model_loader import predict_species, clear_cache, MODELS_DIR
+from model_loader import predict_species, clear_cache, MODELS_DIR, load_species_mapping, load_index_to_species_id
 
 SAMPLES_DIR = Path("data/samples")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}

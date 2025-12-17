@@ -1,5 +1,6 @@
 # Plant species classifier - loads model and runs predictions
-import json
+
+import sys
 from pathlib import Path
 
 import torch
@@ -8,13 +9,21 @@ import torchvision.transforms as transforms
 from PIL import Image
 from torchvision import models
 
-BASE_DIR = Path(__file__).resolve().parent
-MODELS_DIR = BASE_DIR / "models"
-LABEL_MAP_PATH = MODELS_DIR / "plantnet300K_species_id_2_name.json"
+# Add parent to path for ml.db imports
+ML_DIR = Path(__file__).resolve().parent
+if str(ML_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(ML_DIR.parent))
+
+from ml.db import get_species_mapping, get_species_ids, get_prototypes
+
+MODELS_DIR = ML_DIR / "models"
 
 ORIGINAL_WEIGHTS = MODELS_DIR / "resnet50_original.tar"
 ACCEPTED_WEIGHTS = MODELS_DIR / "resnet50_accepted.tar"
 EXPERIMENTAL_WEIGHTS = MODELS_DIR / "resnet50_experimental.tar"
+
+# SQLite database path
+DB_PATH = ML_DIR / "ml_data.db"
 
 # caches
 _species_map_cache = None
@@ -53,51 +62,50 @@ def load_model():
 
 
 def load_species_mapping():
+    """Load species ID to name mapping from SQLite database."""
     global _species_map_cache
     if _species_map_cache is not None:
         return _species_map_cache
     
-    try:
-        ckpt = _load_checkpoint()
-        if "species_map" in ckpt:
-            _species_map_cache = ckpt["species_map"]
-            return _species_map_cache
-    except Exception:
-        pass
-    
-    for enc in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le"):
-        try:
-            with LABEL_MAP_PATH.open(encoding=enc) as f:
-                _species_map_cache = json.load(f)
-                return _species_map_cache
-        except Exception:
-            continue
-    
-    raise FileNotFoundError(f"Cannot load species map from {LABEL_MAP_PATH}")
+    _species_map_cache = get_species_mapping()
+    print(f"[model_loader] Loaded {len(_species_map_cache)} species from SQLite")
+    return _species_map_cache
 
 
 def load_index_to_species_id():
+    """Load ordered list of species IDs (for FC layer index mapping)."""
+    # Try checkpoint first (has correct order for FC layer)
     ckpt = _load_checkpoint()
     species_ids = ckpt.get("species_ids")
     if species_ids is not None:
         return species_ids
-    return sorted(load_species_mapping().keys(), key=int)
+    
+    # Fallback: get from SQLite (sorted)
+    return get_species_ids(original_only=True)
 
 
 def load_prototypes():
+    """Load prototype vectors and thresholds for new species."""
     global _prototypes_cache
     if _prototypes_cache is not None:
         return _prototypes_cache
     
-    ckpt = _load_checkpoint()
-    prototypes = ckpt.get("prototypes", {})
-    thresholds = ckpt.get("prototype_thresholds", {})
+    prototypes, thresholds = get_prototypes()
+    
+    # If no prototypes in DB, check checkpoint (for backwards compatibility)
+    if not prototypes:
+        ckpt = _load_checkpoint()
+        prototypes = ckpt.get("prototypes", {})
+        thresholds = ckpt.get("prototype_thresholds", {})
+    
     _prototypes_cache = (prototypes, thresholds)
+    if prototypes:
+        print(f"[model_loader] Loaded {len(prototypes)} prototypes")
     return _prototypes_cache
 
 
 def extract_features(model, x):
-    # get features before FC layer
+    """Extract features before FC layer."""
     x = model.conv1(x)
     x = model.bn1(x)
     x = model.relu(x)
@@ -194,6 +202,10 @@ def predict_species(image_path=None, model=None, species_map=None, index_to_id=N
 
 
 if __name__ == "__main__":
+    print(f"Database: {DB_PATH}")
+    print(f"Database exists: {DB_PATH.exists()}")
+    print()
+    
     model = load_model()
     species_map = load_species_mapping()
     prototypes, thresholds = load_prototypes()

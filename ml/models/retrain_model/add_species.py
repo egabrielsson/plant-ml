@@ -1,38 +1,58 @@
-# train new species using discriminative prototypes
-import json
+# Train new species using discriminative prototypes
+# Uses database for species, prototypes, and training history
+
+import argparse
+import sys
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from torchvision import models, transforms
-from PIL import Image
 import numpy as np
+from PIL import Image
+from torchvision import models, transforms
+
+# Add ml/ to path for imports
+ML_DIR = Path(__file__).parent.parent.parent
+if str(ML_DIR) not in sys.path:
+    sys.path.insert(0, str(ML_DIR))
+
+# Add retrain_model to path for feature_cache import
+RETRAIN_MODEL_DIR = Path(__file__).parent
+if str(RETRAIN_MODEL_DIR) not in sys.path:
+    sys.path.insert(0, str(RETRAIN_MODEL_DIR))
 
 from feature_cache import load_feature_cache, copy_cache, add_to_feature_cache, get_cache_stats
+from ml.db import (
+    add_species,
+    add_prototype,
+    add_training_record,
+    get_species_mapping,
+    get_species_ids,
+    update_model_version,
+    get_species_count,
+    get_prototype_count,
+)
 
-NEW_SPECIES_ROOT = Path(__file__).parent / "new_species"
-ML_ROOT = Path(__file__).parent.parent
-ORIGINAL_CHECKPOINT = ML_ROOT / "resnet50_original.tar"
-ACCEPTED_CHECKPOINT = ML_ROOT / "resnet50_accepted.tar"
-EXPERIMENTAL_CHECKPOINT = ML_ROOT / "resnet50_experimental.tar"
-SPECIES_MAP_JSON = ML_ROOT / "plantnet300K_species_id_2_name_full.json"
+# Paths
+NEW_SPECIES_ROOT = RETRAIN_MODEL_DIR / "new_species"
+MODELS_DIR = ML_DIR / "models"
+ORIGINAL_CHECKPOINT = MODELS_DIR / "resnet50_original.tar"
+ACCEPTED_CHECKPOINT = MODELS_DIR / "resnet50_accepted.tar"
+EXPERIMENTAL_CHECKPOINT = MODELS_DIR / "resnet50_experimental.tar"
+DB_PATH = ML_DIR / "ml_data.db"
 
+# Constants
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 NUM_NEGATIVE_SAMPLES = 500
 HARD_NEGATIVE_RATIO = 0.5
 
 
-def load_json(path):
-    for enc in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le"):
-        try:
-            with open(path, encoding=enc) as f:
-                return json.load(f)
-        except (UnicodeDecodeError, UnicodeError):
-            continue
-    raise ValueError(f"Cannot decode {path}")
-
-
 def find_new_species():
+    """Find folders with training images in new_species/"""
+    if not NEW_SPECIES_ROOT.exists():
+        NEW_SPECIES_ROOT.mkdir(parents=True, exist_ok=True)
+        return []
+    
     species = []
     for folder in sorted(NEW_SPECIES_ROOT.iterdir()):
         if not folder.is_dir() or folder.name.lower() == "placeholder":
@@ -44,7 +64,7 @@ def find_new_species():
 
 
 def extract_features(model, x):
-    # forward pass up to avgpool, skip FC layer
+    """Forward pass up to avgpool, skip FC layer."""
     x = model.conv1(x)
     x = model.bn1(x)
     x = model.relu(x)
@@ -59,7 +79,7 @@ def extract_features(model, x):
 
 
 def extract_features_batch(model, images, device, desc="Extracting"):
-    # standard ImageNet preprocessing
+    """Extract features from a batch of images."""
     transform = transforms.Compose([
         transforms.Resize(256),
         transforms.CenterCrop(224),
@@ -79,7 +99,7 @@ def extract_features_batch(model, images, device, desc="Extracting"):
                 x = transform(img).unsqueeze(0).to(device)
                 feat = extract_features(model, x)
                 features_list.append(feat.cpu())
-            except Exception as e:
+            except Exception:
                 pass  # Skip bad images
     
     if not features_list:
@@ -89,7 +109,7 @@ def extract_features_batch(model, images, device, desc="Extracting"):
 
 
 def compute_discriminative_prototype(positive_features, negative_features):
-    # LDA-like: find direction that separates positive from negative
+    """LDA-like: find direction that separates positive from negative."""
     pos_norm = F.normalize(positive_features, dim=1)
     neg_norm = F.normalize(negative_features, dim=1)
     
@@ -115,16 +135,49 @@ def compute_discriminative_prototype(positive_features, negative_features):
     neg_correct = (neg_sims <= threshold).sum()
     accuracy = (pos_correct + neg_correct) / (len(pos_sims) + len(neg_sims))
     
+    pos_recall = pos_correct / len(pos_sims)
+    neg_rejection = neg_correct / len(neg_sims)
+    
     print(f"    Threshold: {threshold:.4f}")
     print(f"    Training accuracy: {100*accuracy:.1f}%")
-    print(f"      Positive recall: {100*pos_correct/len(pos_sims):.1f}%")
-    print(f"      Negative rejection: {100*neg_correct/len(neg_sims):.1f}%")
+    print(f"      Positive recall: {100*pos_recall:.1f}%")
+    print(f"      Negative rejection: {100*neg_rejection:.1f}%")
     
-    return prototype, threshold
+    return prototype, threshold, {
+        "positive_recall": float(pos_recall),
+        "negative_rejection": float(neg_rejection),
+        "overall_accuracy": float(accuracy),
+    }
+
+
+def save_to_sqlite(species_id, species_name, prototype, threshold, folder_name, num_images, metrics, base_model):
+    """Save species data to SQLite database."""
+    # Add species to species table
+    added = add_species(species_id, species_name, is_original=False)
+    if added:
+        print(f"    [DB] Added species: {species_id}")
+    else:
+        print(f"    [DB] Species {species_id} already exists")
+    
+    # Add prototype
+    add_prototype(species_id, prototype, threshold)
+    print(f"    [DB] Added prototype for {species_id}")
+    
+    # Record training history
+    add_training_record(
+        species_id=species_id,
+        folder_name=folder_name,
+        num_images=num_images,
+        positive_recall=metrics["positive_recall"],
+        negative_rejection=metrics["negative_rejection"],
+        overall_accuracy=metrics["overall_accuracy"],
+        threshold=threshold,
+        base_model=base_model
+    )
+    print(f"    [DB] Recorded training history")
 
 
 def main():
-    import argparse
     parser = argparse.ArgumentParser(description="Add new species with discriminative prototypes")
     parser.add_argument("--experimental", action="store_true", help="Build on experimental model")
     parser.add_argument("--accepted", action="store_true", help="Build on accepted model (default)")
@@ -145,6 +198,7 @@ def main():
     print("=" * 60)
     print("ADD NEW SPECIES (Discriminative Prototype)")
     print("=" * 60)
+    print(f"Database: {DB_PATH}")
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -154,6 +208,7 @@ def main():
     new_species = find_new_species()
     if not new_species:
         print("  No species found!")
+        print(f"  Add images to: {NEW_SPECIES_ROOT}/your_species_name/")
         return 1
     for name, images in new_species:
         print(f"  {name}: {len(images)} images")
@@ -167,15 +222,14 @@ def main():
     print(f"  Loading: {base_checkpoint.name}")
     ckpt = torch.load(base_checkpoint, map_location="cpu", weights_only=False)
     
-    # Get species info
-    old_species_ids = ckpt.get("species_ids", [])
-    old_species_map = ckpt.get("species_map", {})
+    # Get species info from SQLite
+    old_species_map = get_species_mapping()
+    old_species_ids = get_species_ids()
+    print(f"  [DB] Loaded {len(old_species_ids)} species IDs")
+    
+    # Get existing prototypes from checkpoint
     existing_prototypes = ckpt.get("prototypes", {})
     existing_thresholds = ckpt.get("prototype_thresholds", {})
-    
-    if not old_species_ids:
-        old_species_map = load_json(SPECIES_MAP_JSON)
-        old_species_ids = list(old_species_map.keys())
     
     num_old = ckpt.get("num_old_classes", 1081)
     print(f"  FC classes: {num_old}")
@@ -191,10 +245,8 @@ def main():
     model.to(device)
     model.eval()
     
-    # 4. Load or extract negative features from cache
+    # 4. Load negative features from cache
     print("\n[4] Loading negative features...")
-    
-    # copy base cache to experimental
     copy_cache(base_cache, "experimental")
     
     cache = load_feature_cache("experimental")
@@ -227,9 +279,8 @@ def main():
         all_neg_norm = F.normalize(all_neg_features, dim=1)
         
         # find hardest negatives (most similar to positive)
-        # these are the species most likely to cause false positives
         neg_similarities = (all_neg_norm @ pos_mean).numpy()
-        sorted_indices = np.argsort(-neg_similarities)  # Descending
+        sorted_indices = np.argsort(-neg_similarities)
         
         # mix of hard and easy negatives
         num_hard = int(NUM_NEGATIVE_SAMPLES * HARD_NEGATIVE_RATIO)
@@ -244,31 +295,39 @@ def main():
         neg_features = all_neg_features[selected_indices]
         
         print(f"    Selected {len(selected_indices)} negatives: {num_hard} hard + {num_easy} easy")
-        print(f"    Hard negative similarity range: {neg_similarities[hard_indices].min():.4f} - {neg_similarities[hard_indices].max():.4f}")
-        print(f"    Easy negative similarity range: {neg_similarities[easy_indices].min():.4f} - {neg_similarities[easy_indices].max():.4f}")
         
-        # Compute discriminative prototype using selected negatives
-        prototype, threshold = compute_discriminative_prototype(pos_features, neg_features)
+        # Compute discriminative prototype
+        prototype, threshold, metrics = compute_discriminative_prototype(pos_features, neg_features)
         
         # new species get IDs after the last existing one
         max_id = max(int(sid) for sid in old_species_ids)
-        species_id = str(max_id + 1 + len(prototypes))
-        
+        species_id = str(max_id + 1 + len(prototypes) - len(existing_prototypes))
         species_name = folder_name.replace("_", " ").title()
         
+        # Store in checkpoint data structures
         prototypes[species_id] = prototype
         thresholds[species_id] = threshold
         old_species_map[species_id] = species_name
         old_species_ids.append(species_id)
         
+        save_to_sqlite(
+            species_id=species_id,
+            species_name=species_name,
+            prototype=prototype,
+            threshold=threshold,
+            folder_name=folder_name,
+            num_images=len(images),
+            metrics=metrics,
+            base_model=base_cache
+        )
+        
         # add to cache so future training can use as negatives
         add_to_feature_cache(pos_features, species_id, "experimental")
         
         new_species_list.append((species_id, species_name, folder_name))
-        
         print(f"    -> Added as species ID {species_id}: {species_name}")
     
-    # 6. Save experimental checkpoint
+    # 6. Save experimental checkpoint (for model weights)
     print("\n[6] Saving experimental checkpoint...")
     new_ckpt = {
         "model": ckpt.get("model") or ckpt.get("model_state_dict"),
@@ -283,7 +342,17 @@ def main():
     torch.save(new_ckpt, EXPERIMENTAL_CHECKPOINT)
     print(f"  Saved: {EXPERIMENTAL_CHECKPOINT.name}")
     
-    # Show cache stats
+    # Update model_versions in SQLite
+    species_count = get_species_count()
+    proto_count = get_prototype_count()
+    update_model_version(
+        "experimental",
+        num_prototypes=proto_count,
+        total_species=species_count["total"]
+    )
+    print(f"  [DB] Updated model_versions")
+    
+    # Show stats
     stats = get_cache_stats("experimental")
     
     print("\n" + "=" * 60)
