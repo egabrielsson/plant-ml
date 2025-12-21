@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * AdminScreen Component
+ * Displays system overview and model registry for admin users.
+ */
+
 import React, { useEffect, useState } from 'react';
 import { GitCommit, AlertTriangle } from 'lucide-react';
 

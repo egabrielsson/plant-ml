@@ -1,3 +1,7 @@
+/**
+ * LandingScreen Component
+ * The main landing page for the application.
+ */
 import React from 'react';
 import { Shield, LayoutDashboard, Leaf } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';

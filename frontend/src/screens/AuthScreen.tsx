@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * AuthScreen Component
+ * Handles user login and registration.
+ */
+
 import React, { useState } from 'react';
 import { Leaf, ArrowRight, Loader2, User as UserIcon } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
