@@ -1,6 +1,5 @@
 # Plant species classifier - loads model and runs predictions
 
-import sys
 from pathlib import Path
 
 import torch
@@ -9,18 +8,12 @@ import torchvision.transforms as transforms
 from PIL import Image
 from torchvision import models
 
-# Add parent to path for ml.db imports
 ML_DIR = Path(__file__).resolve().parent
-if str(ML_DIR.parent) not in sys.path:
-    sys.path.insert(0, str(ML_DIR.parent))
 
-from ml.db import get_species_mapping, get_species_ids, get_prototypes
+from db import get_species_mapping, get_species_ids, get_prototypes, get_model_checkpoint_path
+from utils.gcs import download_from_gcs, file_exists_in_gcs, CACHE_DIR
 
-MODELS_DIR = ML_DIR / "models"
-
-ORIGINAL_WEIGHTS = MODELS_DIR / "resnet50_original.tar"
-ACCEPTED_WEIGHTS = MODELS_DIR / "resnet50_accepted.tar"
-EXPERIMENTAL_WEIGHTS = MODELS_DIR / "resnet50_experimental.tar"
+LOCAL_CACHE_DIR = CACHE_DIR
 
 # SQLite database path
 DB_PATH = ML_DIR / "ml_data.db"
@@ -32,13 +25,34 @@ _prototypes_cache = None
 
 
 def _get_checkpoint_path(use_experimental=True):
-    if use_experimental and EXPERIMENTAL_WEIGHTS.exists():
-        return EXPERIMENTAL_WEIGHTS
-    if ACCEPTED_WEIGHTS.exists():
-        return ACCEPTED_WEIGHTS
-    if ORIGINAL_WEIGHTS.exists():
-        return ORIGINAL_WEIGHTS
-    raise FileNotFoundError("No weights archive found")
+    """
+    Get checkpoint path
+    """
+
+    versions_to_try = []
+    if use_experimental:
+        versions_to_try.append("experimental")
+    versions_to_try.extend(["accepted", "original"])
+    
+    for version_type in versions_to_try:
+        gcs_blob_path = get_model_checkpoint_path(version_type)
+        if not gcs_blob_path:
+            continue
+        
+        # Check if already cached locally
+        local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
+        if local_path.exists():
+            print(f"[model_loader] Using cached {version_type} checkpoint: {local_path.name}")
+            return local_path
+        
+        # Check if exists in GCS
+        if file_exists_in_gcs(gcs_blob_path):
+            print(f"[model_loader] Downloading {version_type} checkpoint from GCS...")
+            downloaded_path = download_from_gcs(gcs_blob_path, local_path)
+            print(f"[model_loader] Downloaded to: {downloaded_path}")
+            return downloaded_path
+    
+    raise FileNotFoundError("No model checkpoint found in GCS or locally")
 
 
 def _load_checkpoint() -> dict:
@@ -204,6 +218,13 @@ def predict_species(image_path=None, model=None, species_map=None, index_to_id=N
 if __name__ == "__main__":
     print(f"Database: {DB_PATH}")
     print(f"Database exists: {DB_PATH.exists()}")
+    print(f"Local cache dir: {LOCAL_CACHE_DIR}")
+    print()
+    
+    # Show checkpoint paths from database
+    for version_type in ["original", "accepted", "experimental"]:
+        gcs_path = get_model_checkpoint_path(version_type)
+        print(f"  {version_type}: {gcs_path or 'not set'}")
     print()
     
     model = load_model()

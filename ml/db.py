@@ -234,6 +234,50 @@ def get_database_stats() -> Dict[str, Any]:
     }
 
 
+# Model Functions 
+
+def get_model_checkpoint_path(version_type: str) -> Optional[str]:
+    """
+    Get the GCS checkpoint path for a model version.
+    
+    Args:
+        version_type: One of 'original', 'accepted', 'experimental'
+    
+    Returns:
+        GCS blob path (e.g., 'models/resnet50_original.tar') or None
+    """
+    with get_connection() as conn:
+        cursor = conn.execute(
+            'SELECT checkpoint_path FROM model_versions WHERE version_type = ?',
+            (version_type,)
+        )
+        row = cursor.fetchone()
+        if row and row['checkpoint_path']:
+            return row['checkpoint_path']
+        return None
+
+
+def set_model_checkpoint_path(version_type: str, checkpoint_path: str) -> bool:
+    """
+    Set the GCS checkpoint path for a model version.
+    
+    Args:
+        version_type: One of 'original', 'accepted', 'experimental'
+        checkpoint_path: GCS blob path (e.g., 'models/resnet50_experimental.tar')
+    
+    Returns:
+        True if updated successfully
+    """
+    with get_connection() as conn:
+        cursor = conn.execute('''
+            UPDATE model_versions 
+            SET checkpoint_path = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE version_type = ?
+        ''', (checkpoint_path, version_type))
+        conn.commit()
+        return cursor.rowcount > 0
+
+
 if __name__ == "__main__":
     print("Database Helper Module")
     print("=" * 50)

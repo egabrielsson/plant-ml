@@ -31,15 +31,15 @@ from ml.db import (
     update_model_version,
     get_species_count,
     get_prototype_count,
+    get_model_checkpoint_path,
+    set_model_checkpoint_path,
 )
+from ml.utils.gcs import download_checkpoint, upload_checkpoint, CACHE_DIR
 
 # Paths
 NEW_SPECIES_ROOT = RETRAIN_MODEL_DIR / "new_species"
-MODELS_DIR = ML_DIR / "models"
-ORIGINAL_CHECKPOINT = MODELS_DIR / "resnet50_original.tar"
-ACCEPTED_CHECKPOINT = MODELS_DIR / "resnet50_accepted.tar"
-EXPERIMENTAL_CHECKPOINT = MODELS_DIR / "resnet50_experimental.tar"
 DB_PATH = ML_DIR / "ml_data.db"
+LOCAL_CACHE_DIR = CACHE_DIR
 
 # Constants
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
@@ -184,21 +184,19 @@ def main():
     parser.add_argument("--original", action="store_true", help="Build on original model (fresh start)")
     args = parser.parse_args()
     
-    # select base checkpoint
+    # select base checkpoint type
     if args.original:
-        base_checkpoint = ORIGINAL_CHECKPOINT
         base_cache = "original"
     elif args.experimental:
-        base_checkpoint = EXPERIMENTAL_CHECKPOINT
         base_cache = "experimental"
     else:
-        base_checkpoint = ACCEPTED_CHECKPOINT
         base_cache = "accepted"
     
     print("=" * 60)
     print("ADD NEW SPECIES (Discriminative Prototype)")
     print("=" * 60)
     print(f"Database: {DB_PATH}")
+    print(f"Base model: {base_cache}")
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -215,8 +213,10 @@ def main():
     
     # 2. Load base checkpoint
     print("\n[2] Loading model...")
-    if not base_checkpoint.exists():
-        print(f"  Error: {base_checkpoint.name} not found!")
+    try:
+        base_checkpoint = download_checkpoint(base_cache, get_model_checkpoint_path)
+    except FileNotFoundError as e:
+        print(f"  Error: {e}")
         return 1
     
     print(f"  Loading: {base_checkpoint.name}")
@@ -254,7 +254,7 @@ def main():
     
     if cached_features is None or cached_features.size(0) == 0:
         print("    ERROR: No feature cache found!")
-        print("    Download features_original.pt from GCS first.")
+        print("    Download features_original.pt.")
         return 1
     
     print(f"    Using cached features: {cached_features.size(0)} samples")
@@ -327,7 +327,7 @@ def main():
         new_species_list.append((species_id, species_name, folder_name))
         print(f"    -> Added as species ID {species_id}: {species_name}")
     
-    # 6. Save experimental checkpoint (for model weights)
+    # 6. Save experimental checkpoint
     print("\n[6] Saving experimental checkpoint...")
     new_ckpt = {
         "model": ckpt.get("model") or ckpt.get("model_state_dict"),
@@ -339,8 +339,13 @@ def main():
         "new_species": new_species_list,
     }
     
-    torch.save(new_ckpt, EXPERIMENTAL_CHECKPOINT)
-    print(f"  Saved: {EXPERIMENTAL_CHECKPOINT.name}")
+    # Save to local cache first
+    local_checkpoint_path = LOCAL_CACHE_DIR / "resnet50_experimental.tar"
+    torch.save(new_ckpt, local_checkpoint_path)
+    print(f"  Saved locally: {local_checkpoint_path.name}")
+    
+    # Upload to GCS
+    upload_checkpoint(local_checkpoint_path, "experimental", set_model_checkpoint_path)
     
     # Update model_versions in SQLite
     species_count = get_species_count()
