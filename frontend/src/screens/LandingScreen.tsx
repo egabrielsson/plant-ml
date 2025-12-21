@@ -8,7 +8,7 @@ import { useNavigate } from '@tanstack/react-router';
 
 export const LandingScreen: React.FC = () => {
   const navigate = useNavigate();
-  const userId = typeof window !== 'undefined' ? localStorage.getItem('userId') : null;
+  const userId = localStorage.getItem('userId');
   const isLoggedIn = !!(userId && userId.length === 16);
   return (
     <div className="relative animate-in fade-in duration-700">

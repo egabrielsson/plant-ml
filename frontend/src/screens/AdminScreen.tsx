@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * AdminScreen Component
  * Displays system overview and model registry for admin users.
@@ -6,22 +5,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { GitCommit, AlertTriangle } from 'lucide-react';
-
-type ModelStatus = 'ACTIVE' | 'INACTIVE';
-
-type ModelVersion = {
-  versionId: string;
-  timestamp: string;
-  accuracy: number;
-  topK?: number;
-  status: ModelStatus;
-};
-
-const mockModels: ModelVersion[] = [
-  { versionId: 'v2.2.7', timestamp: '2025-12-12T08:30:00Z', accuracy: 98.9, topK: 5, status: 'ACTIVE' },
-  { versionId: 'v2.2.6', timestamp: '2025-12-10T14:12:00Z', accuracy: 98.5, topK: 5, status: 'INACTIVE' },
-  { versionId: 'v2.2.5', timestamp: '2025-12-08T09:01:00Z', accuracy: 98.3, topK: 3, status: 'INACTIVE' },
-];
+import { useAdminModels } from '@/hooks/use-admin-models';
+import type { ModelStatus, ModelVersion } from '@/types';
 
 const StatusBadge = ({ status }: { status: ModelStatus }) => {
   const colors = {
@@ -36,40 +21,15 @@ const StatusBadge = ({ status }: { status: ModelStatus }) => {
 };
 
 export const AdminScreen: React.FC = () => {
-  const [models, setModels] = useState<ModelVersion[]>(mockModels);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { data: fetchedModels, isLoading, error } = useAdminModels();
+  const [models, setModels] = useState<ModelVersion[]>([]);
   const [showDeployModal, setShowDeployModal] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchModels = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const userId = localStorage.getItem('userId');
-        if (!userId || userId.length !== 16) {
-          throw new Error('Missing or invalid userId');
-        }
-        const res = await fetch(`/api/admin/models/?userId=${encodeURIComponent(userId)}`, {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
-        if (!res.ok) throw new Error(`Failed to load models (${res.status})`);
-        const data = await res.json();
-        if (Array.isArray(data) && data.length) {
-          setModels(data as ModelVersion[]);
-        }
-
-      } catch (e: any) {
-        setError(e.message || 'Unable to load models');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchModels();
-  }, []);
+    if (fetchedModels) {
+      setModels(fetchedModels);
+    }
+  }, [fetchedModels]);
 
   const handleDeploy = (versionId: string) => {
     setModels(prev => prev.map(m => ({
@@ -101,7 +61,7 @@ export const AdminScreen: React.FC = () => {
         </div>
         {error && (
           <div className="px-6 py-3 text-sm text-red-600 bg-red-50 border-b border-red-100">
-            {error}
+            {error.message}
           </div>
         )}
         <div className="overflow-x-auto">
@@ -146,10 +106,17 @@ export const AdminScreen: React.FC = () => {
                   </td>
                 </tr>
               ))}
+              {(!models.length && !isLoading) && (
+                <tr>
+                  <td colSpan={5} className="px-6 py-6 text-center text-sm text-slate-500">
+                    No models available.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
-        {loading && (
+        {isLoading && (
           <div className="px-6 py-4 text-center text-sm text-slate-500">
             Loading models…
           </div>

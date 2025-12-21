@@ -7,15 +7,19 @@
 import React, { useState } from 'react';
 import { Leaf, ArrowRight, Loader2, User as UserIcon } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
-import type { AuthResponse } from '../types';
-import { loginUser, registerUser } from '../api/auth';
+import type { AuthResponse } from '@/types';
+import { useLogin, useRegister } from '@/hooks/use-auth';
 
 export const AuthScreen: React.FC = () => {
   const navigate = useNavigate();
+  const loginMutation = useLogin();
+  const registerMutation = useRegister();
   const [userId, setUserId] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [registeredId, setRegisteredId] = useState<string | null>(null);
+
+  const isLoading = loginMutation.isPending || registerMutation.isPending;
+  const activeError = error || loginMutation.error?.message || registerMutation.error?.message || '';
 
   const onLogin = (user: AuthResponse) => {
     localStorage.setItem('userId', user.user_id);
@@ -26,35 +30,29 @@ export const AuthScreen: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setIsLoading(true);
 
     try {
       const trimmedId = userId.trim();
       if (trimmedId.length !== 16) {
         throw new Error('User ID must be exactly 16 characters.');
       }
-      const user = await loginUser({ user_id: trimmedId });
+      const user = await loginMutation.mutateAsync({ user_id: trimmedId });
       onLogin(user);
     } catch (err: any) {
       setError(err.message || 'Login failed. Please check your User ID.');
-    } finally {
-      setIsLoading(false);
     }
   };
 
   const handleRegister = async () => {
     setError('');
-    setIsLoading(true);
     try {
-      const user = await registerUser();
+      const user = await registerMutation.mutateAsync();
       const newId = user.user_id.trim();
       setRegisteredId(newId);
       setUserId(newId);
       onLogin(user);
     } catch (err: any) {
       setError(err.message || 'Registration failed.');
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -104,9 +102,9 @@ export const AuthScreen: React.FC = () => {
                 </div>
               </div>
 
-              {error && (
+              {activeError && (
                 <div className="p-3 bg-red-50 text-red-600 text-xs rounded-lg font-medium border border-red-100">
-                  {error}
+                  {activeError}
                 </div>
               )}
 

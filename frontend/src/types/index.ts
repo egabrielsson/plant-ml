@@ -45,3 +45,13 @@ export type PredictionGroup = {
 export type MyPredictionsResponse = {
   predictions: PredictionGroup[];
 };
+
+export type ModelStatus = "ACTIVE" | "INACTIVE";
+
+export type ModelVersion = {
+  versionId: string;
+  timestamp: string;
+  accuracy: number;
+  topK?: number;
+  status: ModelStatus;
+};
