@@ -10,6 +10,7 @@ from model_loader import (
     load_index_to_species_id,
     predict_species
 )
+from ollama_client import get_care_instructions, ensure_model_available
 
 app = FastAPI(title="PlantCare ML API")
 
@@ -19,6 +20,11 @@ model = load_model()
 species_map = load_species_mapping()
 index_to_id = load_index_to_species_id()
 print("Model loaded — FastAPI ready")
+
+# Check Ollama model availability (non-blocking, will retry on first request)
+print("Checking Ollama availability...")
+ollama_ready = ensure_model_available()
+print(f"Ollama ready: {ollama_ready}")
 
 
 @app.get("/health")
@@ -54,4 +60,15 @@ async def predict(file: UploadFile = File(...)):
         top_k=5
     )
 
-    return JSONResponse({"predictions": results})
+    # Get care instructions for top prediction
+    care_info = None
+    if results:
+        top_species = results[0].get("species_name", "")
+        if top_species:
+            care_info = get_care_instructions(top_species)
+
+    response_data = {"predictions": results}
+    if care_info:
+        response_data["care_instructions"] = care_info["care_instructions"]
+
+    return JSONResponse(response_data)
