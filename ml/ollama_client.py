@@ -5,7 +5,7 @@ import os
 import time
 import requests
 
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434")
 MODEL = "llama3.2:3b"
 
 # Longer timeouts for containerized Ollama (CPU inference is slower)
