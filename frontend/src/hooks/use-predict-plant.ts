@@ -5,6 +5,7 @@ import type { PlantPrediction } from "@/types";
 export type PredictPlantResponse = {
   predictions: PlantPrediction[];
   quality_warnings?: string[];
+  care_instructions?: string;
 };
 
 /**
