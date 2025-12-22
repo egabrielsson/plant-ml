@@ -2,7 +2,10 @@
 import argparse
 from pathlib import Path
 from collections import defaultdict
-from model_loader import predict_species, clear_cache, MODELS_DIR
+
+from model_loader import predict_species, clear_cache, load_species_mapping, load_index_to_species_id
+from db import get_model_checkpoint_path
+from utils.gcs import download_checkpoint
 
 SAMPLES_DIR = Path("data/samples")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
@@ -94,19 +97,22 @@ if __name__ == "__main__":
     parser.add_argument("--experimental", action="store_true", help="Test experimental model (default)")
     args = parser.parse_args()
     
-    # Select checkpoint
+    # Select checkpoint version
     if args.original:
-        checkpoint = MODELS_DIR / "resnet50_original.tar"
+        version_type = "original"
         print("Testing ORIGINAL model")
     elif args.accepted:
-        checkpoint = MODELS_DIR / "resnet50_accepted.tar"
+        version_type = "accepted"
         print("Testing ACCEPTED model")
     else:
-        checkpoint = MODELS_DIR / "resnet50_experimental.tar"
+        version_type = "experimental"
         print("Testing EXPERIMENTAL model")
     
-    if not checkpoint.exists():
-        print(f"Error: {checkpoint} not found!")
+    # Download checkpoint from GCS
+    try:
+        checkpoint = download_checkpoint(version_type, get_model_checkpoint_path)
+    except FileNotFoundError as e:
+        print(f"Error: {e}")
         exit(1)
     
     clear_cache()  # Clear cache to get fresh checkpoint
