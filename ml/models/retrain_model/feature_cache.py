@@ -1,11 +1,9 @@
-# feature cache - stores pre-extracted features for fast training
-# three caches mirror the three checkpoints:
-#   original   - base 1081 species, never changes
-#   accepted   - production, updated when you accept
-#   experimental - training, updated when you train
+# Feature cache - stores pre-extracted features for fast training
+
 import shutil
-import torch
 from pathlib import Path
+
+import torch
 
 CACHE_DIR = Path(__file__).parent
 ORIGINAL_CACHE = CACHE_DIR / "features_original.pt"
@@ -26,10 +24,20 @@ def _get_cache_path(cache_type):
 
 
 def load_feature_cache(cache_type="accepted"):
+    """
+    Load feature cache (features tensor + species IDs).
+    
+    Returns:
+        dict with keys: "features" (Tensor or None), "species_ids" (list)
+    """
     cache_path = _get_cache_path(cache_type)
     
     if cache_path.exists():
-        return torch.load(cache_path, map_location="cpu", weights_only=False)
+        cache = torch.load(cache_path, map_location="cpu", weights_only=False)
+        features = cache.get("features")
+        if features is not None:
+            print(f"  Loaded {features.size(0)} features from {cache_path.name}")
+        return cache
     
     # Fallback: try legacy cache for migration
     if LEGACY_CACHE.exists():
@@ -42,6 +50,7 @@ def load_feature_cache(cache_type="accepted"):
 
 
 def save_feature_cache(features, species_ids, cache_type="experimental"):
+    """Save feature cache to .pt file."""
     cache_path = _get_cache_path(cache_type)
     torch.save({
         "features": features,
@@ -51,7 +60,7 @@ def save_feature_cache(features, species_ids, cache_type="experimental"):
 
 
 def copy_cache(from_type, to_type):
-    # used to reset experimental from base before training
+    """Copy cache from one type to another."""
     src = _get_cache_path(from_type)
     dst = _get_cache_path(to_type)
     
@@ -63,7 +72,12 @@ def copy_cache(from_type, to_type):
 
 
 def add_to_feature_cache(new_features, new_species_id, cache_type="experimental"):
-    # append new species features so they can be used as negatives later
+    """
+    Append new species features to cache.
+    
+    Returns:
+        Number of features added
+    """
     cache = load_feature_cache(cache_type)
     
     existing_features = cache.get("features")
@@ -78,11 +92,19 @@ def add_to_feature_cache(new_features, new_species_id, cache_type="experimental"
         combined_features = new_features
         combined_ids = new_ids
     
-    save_feature_cache(combined_features, combined_ids, cache_type)
+    # Save to .pt file
+    cache_path = _get_cache_path(cache_type)
+    torch.save({
+        "features": combined_features,
+        "species_ids": combined_ids,
+    }, cache_path)
+    print(f"  Added {len(new_ids)} features to {cache_path.name}")
+    
     return len(new_ids)
 
 
 def get_cache_stats(cache_type="accepted"):
+    """Get statistics about a feature cache."""
     cache = load_feature_cache(cache_type)
     features = cache.get("features")
     species_ids = cache.get("species_ids", [])
@@ -102,10 +124,16 @@ def get_cache_stats(cache_type="accepted"):
 
 
 if __name__ == "__main__":
+    print("Feature Cache Status")
+    print("=" * 50)
+    
     for ct in ["original", "accepted", "experimental"]:
+        print(f"\n{ct.upper()}:")
         path = _get_cache_path(ct)
         if path.exists():
             stats = get_cache_stats(ct)
-            print(f"{ct}: {stats['total_features']} features, {stats['num_species']} species")
+            print(f"  File: {path.name}")
+            print(f"  Features: {stats['total_features']}")
+            print(f"  Species: {stats['num_species']}")
         else:
-            print(f"{ct}: not found")
+            print(f"  Not found")

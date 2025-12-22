@@ -1,5 +1,5 @@
 # Plant species classifier - loads model and runs predictions
-import json
+
 from pathlib import Path
 
 import torch
@@ -8,13 +8,15 @@ import torchvision.transforms as transforms
 from PIL import Image
 from torchvision import models
 
-BASE_DIR = Path(__file__).resolve().parent
-MODELS_DIR = BASE_DIR / "models"
-LABEL_MAP_PATH = MODELS_DIR / "plantnet300K_species_id_2_name.json"
+ML_DIR = Path(__file__).resolve().parent
 
-ORIGINAL_WEIGHTS = MODELS_DIR / "resnet50_original.tar"
-ACCEPTED_WEIGHTS = MODELS_DIR / "resnet50_accepted.tar"
-EXPERIMENTAL_WEIGHTS = MODELS_DIR / "resnet50_experimental.tar"
+from db import get_species_mapping, get_species_ids, get_prototypes, get_model_checkpoint_path
+from utils.gcs import download_from_gcs, file_exists_in_gcs, CACHE_DIR
+
+LOCAL_CACHE_DIR = CACHE_DIR
+
+# SQLite database path
+DB_PATH = ML_DIR / "ml_data.db"
 
 # caches
 _species_map_cache = None
@@ -23,13 +25,34 @@ _prototypes_cache = None
 
 
 def _get_checkpoint_path(use_experimental=True):
-    if use_experimental and EXPERIMENTAL_WEIGHTS.exists():
-        return EXPERIMENTAL_WEIGHTS
-    if ACCEPTED_WEIGHTS.exists():
-        return ACCEPTED_WEIGHTS
-    if ORIGINAL_WEIGHTS.exists():
-        return ORIGINAL_WEIGHTS
-    raise FileNotFoundError("No weights archive found")
+    """
+    Get checkpoint path
+    """
+
+    versions_to_try = []
+    if use_experimental:
+        versions_to_try.append("experimental")
+    versions_to_try.extend(["accepted", "original"])
+    
+    for version_type in versions_to_try:
+        gcs_blob_path = get_model_checkpoint_path(version_type)
+        if not gcs_blob_path:
+            continue
+        
+        # Check if already cached locally
+        local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
+        if local_path.exists():
+            print(f"[model_loader] Using cached {version_type} checkpoint: {local_path.name}")
+            return local_path
+        
+        # Check if exists in GCS
+        if file_exists_in_gcs(gcs_blob_path):
+            print(f"[model_loader] Downloading {version_type} checkpoint from GCS...")
+            downloaded_path = download_from_gcs(gcs_blob_path, local_path)
+            print(f"[model_loader] Downloaded to: {downloaded_path}")
+            return downloaded_path
+    
+    raise FileNotFoundError("No model checkpoint found in GCS or locally")
 
 
 def _load_checkpoint() -> dict:
@@ -53,51 +76,50 @@ def load_model():
 
 
 def load_species_mapping():
+    """Load species ID to name mapping from SQLite database."""
     global _species_map_cache
     if _species_map_cache is not None:
         return _species_map_cache
     
-    try:
-        ckpt = _load_checkpoint()
-        if "species_map" in ckpt:
-            _species_map_cache = ckpt["species_map"]
-            return _species_map_cache
-    except Exception:
-        pass
-    
-    for enc in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le"):
-        try:
-            with LABEL_MAP_PATH.open(encoding=enc) as f:
-                _species_map_cache = json.load(f)
-                return _species_map_cache
-        except Exception:
-            continue
-    
-    raise FileNotFoundError(f"Cannot load species map from {LABEL_MAP_PATH}")
+    _species_map_cache = get_species_mapping()
+    print(f"[model_loader] Loaded {len(_species_map_cache)} species from SQLite")
+    return _species_map_cache
 
 
 def load_index_to_species_id():
+    """Load ordered list of species IDs (for FC layer index mapping)."""
+    # Try checkpoint first (has correct order for FC layer)
     ckpt = _load_checkpoint()
     species_ids = ckpt.get("species_ids")
     if species_ids is not None:
         return species_ids
-    return sorted(load_species_mapping().keys(), key=int)
+    
+    # Fallback: get from SQLite (sorted)
+    return get_species_ids(original_only=True)
 
 
 def load_prototypes():
+    """Load prototype vectors and thresholds for new species."""
     global _prototypes_cache
     if _prototypes_cache is not None:
         return _prototypes_cache
     
-    ckpt = _load_checkpoint()
-    prototypes = ckpt.get("prototypes", {})
-    thresholds = ckpt.get("prototype_thresholds", {})
+    prototypes, thresholds = get_prototypes()
+    
+    # If no prototypes in DB, check checkpoint (for backwards compatibility)
+    if not prototypes:
+        ckpt = _load_checkpoint()
+        prototypes = ckpt.get("prototypes", {})
+        thresholds = ckpt.get("prototype_thresholds", {})
+    
     _prototypes_cache = (prototypes, thresholds)
+    if prototypes:
+        print(f"[model_loader] Loaded {len(prototypes)} prototypes")
     return _prototypes_cache
 
 
 def extract_features(model, x):
-    # get features before FC layer
+    """Extract features before FC layer."""
     x = model.conv1(x)
     x = model.bn1(x)
     x = model.relu(x)
@@ -194,6 +216,17 @@ def predict_species(image_path=None, model=None, species_map=None, index_to_id=N
 
 
 if __name__ == "__main__":
+    print(f"Database: {DB_PATH}")
+    print(f"Database exists: {DB_PATH.exists()}")
+    print(f"Local cache dir: {LOCAL_CACHE_DIR}")
+    print()
+    
+    # Show checkpoint paths from database
+    for version_type in ["original", "accepted", "experimental"]:
+        gcs_path = get_model_checkpoint_path(version_type)
+        print(f"  {version_type}: {gcs_path or 'not set'}")
+    print()
+    
     model = load_model()
     species_map = load_species_mapping()
     prototypes, thresholds = load_prototypes()
