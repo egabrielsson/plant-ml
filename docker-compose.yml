@@ -37,7 +37,7 @@ services:
     restart: unless-stopped
     networks:
       - app-network
-    
+
   ml:
     build:
       context: ./ml
@@ -49,14 +49,30 @@ services:
       - ./ml:/app
     environment:
       - MODEL_PATH=/app/models
+      - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
     depends_on:
       - backend
+      - ollama
     restart: unless-stopped
     networks:
       - app-network
 
+  ollama:
+    image: ollama/ollama
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    networks:
+      - app-network
+    # Increase shared memory for better performance
+    shm_size: "1gb"
+
 volumes:
   backend_db:
+  ollama_data:
 
 networks:
   app-network:
