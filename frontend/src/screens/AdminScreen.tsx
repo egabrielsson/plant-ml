@@ -6,7 +6,7 @@
 import React, { useState } from 'react';
 import { GitCommit, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useAdminModels, useActivateModel, useRollbackModel } from '@/hooks/use-admin-models';
-import type { ModelStatus, ModelVersion } from '@/types';
+import type { ModelStatus } from '@/types';
 
 const StatusBadge = ({ status }: { status: ModelStatus }) => {
   const colors = {

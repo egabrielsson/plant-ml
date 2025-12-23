@@ -5,11 +5,16 @@
 import React from 'react';
 import { Shield, LayoutDashboard, Leaf } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
+import { useAdminModels } from '@/hooks/use-admin-models';
 
 export const LandingScreen: React.FC = () => {
   const navigate = useNavigate();
   const userId = localStorage.getItem('userId');
   const isLoggedIn = !!(userId && userId.length === 16);
+  const { data: models } = useAdminModels();
+  const bestModel = models ? models.reduce((best, model) => model.accuracy > best.accuracy ? model : best, models[0]) : null;
+  const bestAccuracy = bestModel ? (bestModel.accuracy).toFixed(2) + '%' : 'N/A';
+
   return (
     <div className="relative animate-in fade-in duration-700">
       {/* Hero Section */}
@@ -56,7 +61,7 @@ export const LandingScreen: React.FC = () => {
                 <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-center text-emerald-600">
                   <Shield size={24} />
                 </div>
-                <h3 className="text-xl font-bold text-slate-900">98.4% Accuracy</h3>
+                <h3 className="text-xl font-bold text-slate-900">{bestAccuracy} Accuracy</h3>
                 <p className="text-slate-500 leading-relaxed">State-of-the-art ResNet50 model fine-tuned on over 300,000 professionally labeled botanical images.</p>
             </div>
             <div className="space-y-4 p-6 rounded-2xl bg-slate-50/50 hover:bg-slate-50 transition-colors">
