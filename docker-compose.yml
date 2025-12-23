@@ -9,6 +9,7 @@ services:
     volumes:
       - ./backend:/app
       - backend_db:/app/db
+      - ./ml/ml_data.db:/app/ml/ml_data.db
       - ./plantcare-ai-479511-5cbaf3570e86.json:/app/service-account-key.json:ro
     environment:
       - DEBUG=${DEBUG:-True}

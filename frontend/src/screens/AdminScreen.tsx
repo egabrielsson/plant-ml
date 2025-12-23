@@ -3,9 +3,9 @@
  * Displays system overview and model registry for admin users.
  */
 
-import React, { useEffect, useState } from 'react';
-import { GitCommit, AlertTriangle } from 'lucide-react';
-import { useAdminModels } from '@/hooks/use-admin-models';
+import React, { useState } from 'react';
+import { GitCommit, AlertTriangle, RotateCcw } from 'lucide-react';
+import { useAdminModels, useActivateModel, useRollbackModel } from '@/hooks/use-admin-models';
 import type { ModelStatus, ModelVersion } from '@/types';
 
 const StatusBadge = ({ status }: { status: ModelStatus }) => {
@@ -21,23 +21,44 @@ const StatusBadge = ({ status }: { status: ModelStatus }) => {
 };
 
 export const AdminScreen: React.FC = () => {
-  const { data: fetchedModels, isLoading, error } = useAdminModels();
-  const [models, setModels] = useState<ModelVersion[]>([]);
+  const { data: fetchedModels, isLoading, error, refetch } = useAdminModels();
+  const { mutate: activate, isPending: isActivating } = useActivateModel();
+  const { mutate: rollback, isPending: isRollingBack } = useRollbackModel();
   const [showDeployModal, setShowDeployModal] = useState<string | null>(null);
+  const [showRollbackModal, setShowRollbackModal] = useState(false);
+  const [deployError, setDeployError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (fetchedModels) {
-      setModels(fetchedModels);
-    }
-  }, [fetchedModels]);
+  // Use fetched models directly or fallback to empty array
+  const models = fetchedModels || [];
 
   const handleDeploy = (versionId: string) => {
-    setModels(prev => prev.map(m => ({
-      ...m,
-      status: m.versionId === versionId ? 'ACTIVE' : (m.status === 'ACTIVE' ? 'INACTIVE' : m.status)
-    })));
-    setShowDeployModal(null);
+    setDeployError(null);
+    activate(versionId, {
+      onSuccess: () => {
+        setShowDeployModal(null);
+        refetch();
+      },
+      onError: (err) => {
+        setDeployError(err instanceof Error ? err.message : 'Failed to deploy model');
+      },
+    });
   };
+
+  const handleRollback = () => {
+    setDeployError(null);
+    rollback(undefined, {
+      onSuccess: () => {
+        setShowRollbackModal(false);
+        refetch();
+      },
+      onError: (err) => {
+        setDeployError(err instanceof Error ? err.message : 'Failed to rollback model');
+      },
+    });
+  };
+
+  const activeModel = models.find(m => m.status === 'ACTIVE');
+  const canRollback = models.length > 1 && activeModel;
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -48,6 +69,16 @@ export const AdminScreen: React.FC = () => {
           <h1 className="text-2xl font-bold text-slate-900">System Overview</h1>
           <p className="text-slate-500 text-sm">Cluster Status: <span className="text-emerald-600 font-medium">k8s-prod-us-east-1</span></p>
         </div>
+        {canRollback && (
+          <button
+            onClick={() => setShowRollbackModal(true)}
+            disabled={isRollingBack}
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-medium shadow-lg shadow-amber-500/20 transition-colors flex items-center gap-2"
+          >
+            <RotateCcw size={16} />
+            Rollback
+          </button>
+        )}
       </div>
 
       {/* Model Registry */}
@@ -59,9 +90,9 @@ export const AdminScreen: React.FC = () => {
           </h2>
           <span className="text-xs text-slate-400 font-mono">Registry ID: 88f2-a9b1</span>
         </div>
-        {error && (
+        {(error || deployError) && (
           <div className="px-6 py-3 text-sm text-red-600 bg-red-50 border-b border-red-100">
-            {error.message}
+            {error?.message || deployError}
           </div>
         )}
         <div className="overflow-x-auto">
@@ -95,7 +126,8 @@ export const AdminScreen: React.FC = () => {
                     {model.status !== 'ACTIVE' && (
                       <button 
                         onClick={() => setShowDeployModal(model.versionId)}
-                        className="text-emerald-600 hover:text-emerald-800 font-medium text-xs px-3 py-1 rounded border border-emerald-200 hover:bg-emerald-50 transition-colors"
+                        disabled={isActivating}
+                        className="disabled:opacity-50 disabled:cursor-not-allowed text-emerald-600 hover:text-emerald-800 font-medium text-xs px-3 py-1 rounded border border-emerald-200 hover:bg-emerald-50 transition-colors"
                       >
                         Deploy
                       </button>
@@ -138,15 +170,48 @@ export const AdminScreen: React.FC = () => {
             <div className="flex gap-3 justify-end">
               <button 
                 onClick={() => setShowDeployModal(null)}
-                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium transition-colors"
+                disabled={isActivating}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button 
                 onClick={() => handleDeploy(showDeployModal)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium shadow-lg shadow-emerald-500/20 transition-colors"
+                disabled={isActivating}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-medium shadow-lg shadow-emerald-500/20 transition-colors"
               >
-                Confirm & Deploy
+                {isActivating ? 'Deploying...' : 'Confirm & Deploy'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rollback Confirmation Modal */}
+      {showRollbackModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl">
+            <div className="flex items-center gap-3 text-amber-600 mb-4">
+              <RotateCcw size={24} />
+              <h3 className="text-lg font-bold">Confirm Rollback</h3>
+            </div>
+            <p className="text-slate-600 mb-6">
+              This will revert to the previous model version. Are you sure?
+            </p>
+            <div className="flex gap-3 justify-end">
+              <button 
+                onClick={() => setShowRollbackModal(false)}
+                disabled={isRollingBack}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleRollback}
+                disabled={isRollingBack}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-medium shadow-lg shadow-amber-500/20 transition-colors"
+              >
+                {isRollingBack ? 'Rolling back...' : 'Confirm Rollback'}
               </button>
             </div>
           </div>
