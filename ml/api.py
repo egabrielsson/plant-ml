@@ -8,7 +8,8 @@ from model_loader import (
     load_model,
     load_species_mapping,
     load_index_to_species_id,
-    predict_species
+    predict_species,
+    clear_cache
 )
 
 app = FastAPI(title="PlantCare ML API")
@@ -53,5 +54,30 @@ async def predict(file: UploadFile = File(...)):
         pil_image=pil_image,
         top_k=5
     )
-
     return JSONResponse({"predictions": results})
+
+
+@app.post("/reload")
+def reload_model():
+    """
+    Reload the model from database (after activate/rollback).
+    Clears cache and reloads model, species mapping, and index.
+    """
+    global model, species_map, index_to_id
+    
+    try:
+        print("[ML API] Reloading model from database...")
+        clear_cache()
+        model = load_model()
+        species_map = load_species_mapping()
+        index_to_id = load_index_to_species_id()
+        print(f"[ML API] Reload complete - {len(species_map)} species loaded")
+        
+        return {
+            "status": "success",
+            "message": "Model reloaded successfully",
+            "species_count": len(species_map)
+        }
+    except Exception as e:
+        print(f"[ML API] Reload failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Model reload failed: {str(e)}")

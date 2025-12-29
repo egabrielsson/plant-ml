@@ -9,8 +9,7 @@ from PIL import Image
 from torchvision import models
 
 ML_DIR = Path(__file__).resolve().parent
-
-from db import get_species_mapping, get_species_ids, get_prototypes, get_model_checkpoint_path
+from db import get_species_mapping, get_species_ids, get_prototypes, get_active_checkpoint_path, get_model_checkpoint_path
 from utils.gcs import download_from_gcs, file_exists_in_gcs, CACHE_DIR
 
 LOCAL_CACHE_DIR = CACHE_DIR
@@ -24,35 +23,49 @@ _checkpoint_cache = None
 _prototypes_cache = None
 
 
-def _get_checkpoint_path(use_experimental=True):
-    """
-    Get checkpoint path
-    """
+def clear_cache():
+    """Clear all in-memory caches to force reload from database."""
+    global _species_map_cache, _checkpoint_cache, _prototypes_cache
+    _species_map_cache = None
+    _checkpoint_cache = None
+    _prototypes_cache = None
+    print("[model_loader] Cache cleared")
 
-    versions_to_try = []
-    if use_experimental:
-        versions_to_try.append("experimental")
-    versions_to_try.extend(["accepted", "original"])
+
+def _get_checkpoint_path():
+    """
+    Resolve a valid checkpoint path, preferring the active model.
+    Falls back to 'accepted' then 'original' if active is missing.
+    """
+    candidates = []
+    active = get_active_checkpoint_path()
+    if active:
+        candidates.append(active)
+    # Fallbacks by version type
+    for vt in ["accepted", "original"]:
+        cp = get_model_checkpoint_path(vt)
+        if cp:
+            candidates.append(cp)
     
-    for version_type in versions_to_try:
-        gcs_blob_path = get_model_checkpoint_path(version_type)
-        if not gcs_blob_path:
-            continue
-        
-        # Check if already cached locally
+    last_error = None
+    for gcs_blob_path in candidates:
         local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
+        # Use local cache if present
         if local_path.exists():
-            print(f"[model_loader] Using cached {version_type} checkpoint: {local_path.name}")
+            print(f"[model_loader] Using cached checkpoint: {local_path.name}")
             return local_path
-        
-        # Check if exists in GCS
-        if file_exists_in_gcs(gcs_blob_path):
-            print(f"[model_loader] Downloading {version_type} checkpoint from GCS...")
-            downloaded_path = download_from_gcs(gcs_blob_path, local_path)
-            print(f"[model_loader] Downloaded to: {downloaded_path}")
-            return downloaded_path
+        # Try GCS download
+        try:
+            if file_exists_in_gcs(gcs_blob_path):
+                print(f"[model_loader] Downloading checkpoint from GCS: {gcs_blob_path}")
+                downloaded_path = download_from_gcs(gcs_blob_path, local_path)
+                print(f"[model_loader] Downloaded to: {downloaded_path}")
+                return downloaded_path
+        except Exception as e:
+            last_error = e
+            print(f"[model_loader] GCS check/download failed for {gcs_blob_path}: {e}")
     
-    raise FileNotFoundError("No model checkpoint found in GCS or locally")
+    raise FileNotFoundError(f"No valid checkpoint found. Last error: {last_error}")
 
 
 def _load_checkpoint() -> dict:
@@ -130,13 +143,6 @@ def extract_features(model, x):
     x = model.layer4(x)
     x = model.avgpool(x)
     return torch.flatten(x, 1)
-
-
-def clear_cache():
-    global _checkpoint_cache, _species_map_cache, _prototypes_cache
-    _checkpoint_cache = None
-    _species_map_cache = None
-    _prototypes_cache = None
 
 
 def predict_species(image_path=None, model=None, species_map=None, index_to_id=None, top_k=5, prototypes=None, thresholds=None, pil_image=None):
