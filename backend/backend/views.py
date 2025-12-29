@@ -454,6 +454,15 @@ def activate_model_view(request):
         conn.commit()
         conn.close()
         
+        # Notify ML service to reload the model
+        try:
+            response = requests.post('http://ml:9000/reload', timeout=10)
+            response.raise_for_status()
+            print(f"ML service reloaded successfully: {response.json()}")
+        except requests.exceptions.RequestException as e:
+            print(f"Warning: Failed to notify ML service: {e}")
+            # Don't fail the request - database update succeeded
+        
         return JsonResponse({
             "message": f"Model {version_id} activated",
             "versionId": version_id,
@@ -509,6 +518,15 @@ def rollback_model_view(request):
         cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (previous['id'],))
         conn.commit()
         conn.close()
+        
+        # Notify ML service to reload the model
+        try:
+            response = requests.post('http://ml:9000/reload', timeout=10)
+            response.raise_for_status()
+            print(f"ML service reloaded successfully: {response.json()}")
+        except requests.exceptions.RequestException as e:
+            print(f"Warning: Failed to notify ML service: {e}")
+            # Don't fail the request - database update succeeded
         
         return JsonResponse({
             "message": f"Rolled back from v{current_active['version_type']} to v{previous['version_type']}",

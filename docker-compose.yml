@@ -13,7 +13,7 @@ services:
       - ./plantcare-ai-479511-5cbaf3570e86.json:/app/service-account-key.json:ro
     environment:
       - DEBUG=${DEBUG:-True}
-      - GCS_BUCKET_NAME=${GCS_BUCKET_NAME}
+      - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
       - GOOGLE_APPLICATION_CREDENTIALS=${GOOGLE_APPLICATION_CREDENTIALS:-/app/service-account-key.json}
     restart: unless-stopped
     networks:
@@ -52,7 +52,7 @@ services:
       - ./plantcare-ai-479511-5cbaf3570e86.json:/app/service-account-key.json:ro
     environment:
       - MODEL_PATH=/app/models
-      - GCS_BUCKET_NAME=${GCS_BUCKET_NAME}
+      - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
       - GCS_SERVICE_ACCOUNT_KEY=/app/service-account-key.json
       - GOOGLE_APPLICATION_CREDENTIALS=${GOOGLE_APPLICATION_CREDENTIALS:-/app/service-account-key.json}
     depends_on:
