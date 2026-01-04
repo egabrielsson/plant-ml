@@ -26,3 +26,17 @@ class Prediction(models.Model):
 
     def __str__(self):
         return f"{self.user.user_id} - {self.species_name} (rank {self.rank}, confidence: {self.confidence:.2f})"
+
+
+class CareInstructions(models.Model):
+    """Stores the generated care instructions from Ollama model for a prediction group."""
+    prediction_id = models.UUIDField(db_index=True, unique=True)
+    care_instructions = models.TextField()
+    common_name = models.CharField(max_length=255, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'care_instructions'
+
+    def __str__(self):
+        return f"Care for {self.common_name or self.prediction_id}"

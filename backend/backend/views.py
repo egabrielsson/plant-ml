@@ -10,7 +10,7 @@ import requests
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.gcs import upload_to_gcs
-from .models import User, Prediction
+from .models import User, Prediction, CareInstructions
 
 def health_check(request):
     """Simple health check endpoint"""
@@ -217,7 +217,8 @@ def predict_plant(request):
         files = {'file': (uploaded_file.name, uploaded_file.read(), uploaded_file.content_type)}
         ml_service_url = "http://ml:9000/predict"
         
-        response = requests.post(ml_service_url, files=files, timeout=30)
+        # Longer timeout for CPU-based Ollama inference (can take 30-60s)
+        response = requests.post(ml_service_url, files=files, timeout=300)
         
         if response.status_code == 200:
             result = response.json()
@@ -235,6 +236,22 @@ def predict_plant(request):
                     species_id=str(pred.get('species_id', '')),
                     species_name=pred.get('species_name', ''),
                     confidence=pred.get('confidence', 0.0)
+                )
+            
+            # Store care instructions if present
+            care_instructions = result.get('care_instructions')
+            if care_instructions:
+                # Extract common name from care instructions
+                common_name = None
+                for line in care_instructions.split('\n'):
+                    if line.lower().startswith('common name:'):
+                        common_name = line.split(':', 1)[1].strip()
+                        break
+                
+                CareInstructions.objects.create(
+                    prediction_id=prediction_id,
+                    care_instructions=care_instructions,
+                    common_name=common_name
                 )
             
             # Optionally include quality information in the response
@@ -276,6 +293,13 @@ def get_my_predictions(request):
         # Get all predictions
         predictions = Prediction.objects.filter(user=user).order_by('-created_at', 'rank')
         
+        # Get all care instructions for this user's predictions
+        prediction_ids = predictions.values_list('prediction_id', flat=True).distinct()
+        care_instructions_map = {
+            str(ci.prediction_id): ci.care_instructions 
+            for ci in CareInstructions.objects.filter(prediction_id__in=prediction_ids)
+        }
+        
         # Group predictions
         grouped_predictions = {}
         for pred in predictions:
@@ -284,7 +308,8 @@ def get_my_predictions(request):
                 grouped_predictions[pred_id] = {
                     'prediction_id': pred_id,
                     'created_at': pred.created_at.isoformat(),
-                    'predictions': []
+                    'predictions': [],
+                    'care_instructions': care_instructions_map.get(pred_id)
                 }
             
             grouped_predictions[pred_id]['predictions'].append({
