@@ -12,7 +12,7 @@ from pathlib import Path
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from .utils.gcs import upload_to_gcs
+from .utils.gcs import upload_to_gcs, file_exists_in_gcs
 from .models import User, Prediction
 
 
@@ -388,23 +388,31 @@ def admin_models_view(request):
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         
-        cursor.execute("""
-            SELECT id, version_type, training_accuracy, validation_accuracy, 
-                   test_accuracy, is_active, created_at
+        cursor.execute(
+            """
+            SELECT id, version_type, training_accuracy, validation_accuracy,
+                   test_accuracy, is_active, created_at, checkpoint_path
             FROM model_versions
             ORDER BY created_at DESC
-        """)
-        rows = cursor.fetchall()
+            """
+        )
+        all_rows = cursor.fetchall()
         conn.close()
-        
+
+        # Only include rows that have a checkpoint blob present in GCS
+        visible_rows = [
+            row for row in all_rows
+            if row['checkpoint_path'] and file_exists_in_gcs(row['checkpoint_path'])
+        ]
+
         data = [
             {
-                "versionId": f"v{row['version_type']}",  # Format version ID
+                "versionId": f"v{row['version_type']}",
                 "timestamp": row['created_at'],
                 "accuracy": row['test_accuracy'] if row['test_accuracy'] is not None else row['validation_accuracy'],
                 "status": "ACTIVE" if row['is_active'] else "INACTIVE",
             }
-            for row in rows
+            for row in visible_rows
         ]
         return JsonResponse(data, safe=False, status=200)
     except Exception as e:
