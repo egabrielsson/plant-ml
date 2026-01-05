@@ -49,13 +49,21 @@ def _get_checkpoint_path():
     
     last_error = None
     for gcs_blob_path in candidates:
-        local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
-        # Use local cache if present
-        if local_path.exists():
-            print(f"[model_loader] Using cached checkpoint: {local_path.name}")
-            return local_path
-        # Try GCS download
+        # Try multiple local paths
+        potential_paths = [
+            ML_DIR / gcs_blob_path,  # Direct path from ML_DIR (e.g., ml/models/resnet50_original.tar)
+            LOCAL_CACHE_DIR / Path(gcs_blob_path).name,  # Cache directory with filename only
+        ]
+        
+        # Check if any local path exists
+        for local_path in potential_paths:
+            if local_path.exists():
+                print(f"[model_loader] Using local checkpoint: {local_path}")
+                return local_path
+        
+        # Try GCS download to cache directory
         try:
+            local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
             if file_exists_in_gcs(gcs_blob_path):
                 print(f"[model_loader] Downloading checkpoint from GCS: {gcs_blob_path}")
                 downloaded_path = download_from_gcs(gcs_blob_path, local_path)
@@ -71,7 +79,18 @@ def _get_checkpoint_path():
 def _load_checkpoint() -> dict:
     global _checkpoint_cache
     if _checkpoint_cache is None:
-        _checkpoint_cache = torch.load(_get_checkpoint_path(), map_location="cpu", weights_only=False)
+        checkpoint_path = _get_checkpoint_path()
+        try:
+            print(f"[model_loader] Loading checkpoint from: {checkpoint_path}")
+            _checkpoint_cache = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+            print(f"[model_loader] Checkpoint loaded successfully")
+        except Exception as e:
+            print(f"[model_loader] ERROR loading checkpoint: {e}")
+            # Try to remove corrupted file and retry once
+            if checkpoint_path.exists():
+                print(f"[model_loader] Removing potentially corrupted file: {checkpoint_path}")
+                checkpoint_path.unlink()
+            raise RuntimeError(f"Failed to load checkpoint from {checkpoint_path}: {e}")
     return _checkpoint_cache
 
 
