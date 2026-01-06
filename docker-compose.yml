@@ -9,10 +9,11 @@ services:
     volumes:
       - ./backend:/app
       - backend_db:/app/db
+      - ./service-account-key.json:/secrets/service-account-key.json:ro
     environment:
       - DEBUG=${DEBUG:-True}
       - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/service-account-key.json
+      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/service-account-key.json
     restart: unless-stopped
     networks:
       - app-network
@@ -47,11 +48,12 @@ services:
       - "9000:9000"
     volumes:
       - ./ml:/app
+      - ./service-account-key.json:/secrets/service-account-key.json:ro
     environment:
       - MODEL_PATH=/app/models
       - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
       - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/service-account-key.json
+      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/service-account-key.json
     depends_on:
       - backend
       - ollama
