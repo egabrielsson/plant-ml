@@ -49,7 +49,6 @@ services:
       - "9000:9000"
     volumes:
       - ./ml:/app
-      - ./plantcare-ai-479511-5cbaf3570e86.json:/app/service-account-key.json:ro
     environment:
       - MODEL_PATH=/app/models
       - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
@@ -57,12 +56,27 @@ services:
       - GOOGLE_APPLICATION_CREDENTIALS=${GOOGLE_APPLICATION_CREDENTIALS:-/app/service-account-key.json}
     depends_on:
       - backend
+      - ollama
     restart: unless-stopped
     networks:
       - app-network
 
+  ollama:
+    image: ollama/ollama
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    networks:
+      - app-network
+    # Increase shared memory for better performance
+    shm_size: "1gb"
+
 volumes:
   backend_db:
+  ollama_data:
 
 networks:
   app-network:
