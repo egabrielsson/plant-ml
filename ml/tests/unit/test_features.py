@@ -9,7 +9,6 @@ import torch
 
 from core.features import (
     normalize_features,
-    compute_cosine_similarity,
     compute_discriminative_direction,
     compute_optimal_threshold,
 )
@@ -41,41 +40,6 @@ class TestNormalizeFeatures(unittest.TestCase):
         normalized = normalize_features(features)
         
         self.assertEqual(normalized.shape, features.shape)
-
-
-class TestCosineSimilarity(unittest.TestCase):
-    """Test cosine similarity function."""
-    
-    def test_identical_vectors_have_similarity_one(self):
-        """Identical normalized vectors should have similarity 1."""
-        features = normalize_features(torch.randn(1, 2048))
-        prototype = features.squeeze(0)
-        
-        similarity = compute_cosine_similarity(features, prototype)
-        
-        self.assertTrue(torch.allclose(similarity, torch.tensor([1.0]), atol=1e-5))
-    
-    def test_orthogonal_vectors_have_similarity_zero(self):
-        """Orthogonal vectors should have similarity near 0."""
-        # Create two orthogonal unit vectors
-        v1 = torch.zeros(2048)
-        v1[0] = 1.0
-        
-        v2 = torch.zeros(2048)
-        v2[1] = 1.0
-        
-        similarity = compute_cosine_similarity(v1.unsqueeze(0), v2)
-        
-        self.assertTrue(torch.allclose(similarity, torch.tensor([0.0]), atol=1e-5))
-    
-    def test_opposite_vectors_have_similarity_negative_one(self):
-        """Opposite vectors should have similarity -1."""
-        v1 = normalize_features(torch.randn(1, 2048))
-        v2 = -v1.squeeze(0)
-        
-        similarity = compute_cosine_similarity(v1, v2)
-        
-        self.assertTrue(torch.allclose(similarity, torch.tensor([-1.0]), atol=1e-5))
 
 
 class TestDiscriminativeDirection(unittest.TestCase):

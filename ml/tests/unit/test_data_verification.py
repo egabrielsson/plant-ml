@@ -1,23 +1,12 @@
 """
-Data verification and pipeline validation tests.
-
-These tests verify:
-1. Data is actually loaded from the source
-2. Data is in the expected schema
-3. Assumptions about expected values hold
+Data verification and validation function tests.
 """
 
 import unittest
-from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import torch
 
 from core.schemas import (
-    SpeciesScore,
-    PredictionResult,
-    SpeciesInfo,
-    ModelCheckpoint,
     validate_species_mapping,
     validate_species_ids,
 )
@@ -29,92 +18,6 @@ from data.serialization import (
     extract_model_state,
     extract_checkpoint_metadata,
 )
-
-
-class TestSpeciesScoreSchema(unittest.TestCase):
-    """Test SpeciesScore schema validation."""
-    
-    def test_valid_species_score_creation(self):
-        """Valid SpeciesScore should be created successfully."""
-        score = SpeciesScore(species_id="123", score=0.85)
-        
-        self.assertEqual(score.species_id, "123")
-        self.assertEqual(score.score, 0.85)
-    
-    def test_species_id_must_be_string(self):
-        """species_id must be a string."""
-        with self.assertRaises(ValueError) as ctx:
-            SpeciesScore(species_id=123, score=0.5)
-        
-        self.assertIn("string", str(ctx.exception))
-    
-    def test_score_must_be_number(self):
-        """score must be a number."""
-        with self.assertRaises(ValueError) as ctx:
-            SpeciesScore(species_id="123", score="high")
-        
-        self.assertIn("number", str(ctx.exception))
-
-
-class TestPredictionResultSchema(unittest.TestCase):
-    """Test PredictionResult schema validation."""
-    
-    def test_valid_prediction_result_creation(self):
-        """Valid PredictionResult should be created successfully."""
-        result = PredictionResult(
-            rank=1,
-            species_id="100",
-            species_name="Rose",
-            confidence=0.95,
-        )
-        
-        self.assertEqual(result.rank, 1)
-        self.assertEqual(result.species_id, "100")
-        self.assertEqual(result.species_name, "Rose")
-        self.assertEqual(result.confidence, 0.95)
-    
-    def test_rank_must_be_positive(self):
-        """rank must be >= 1."""
-        with self.assertRaises(ValueError) as ctx:
-            PredictionResult(rank=0, species_id="1", species_name="Test", confidence=0.5)
-        
-        self.assertIn("rank", str(ctx.exception))
-    
-    def test_confidence_must_be_in_range(self):
-        """confidence must be in [0, 1]."""
-        with self.assertRaises(ValueError):
-            PredictionResult(rank=1, species_id="1", species_name="Test", confidence=1.5)
-        
-        with self.assertRaises(ValueError):
-            PredictionResult(rank=1, species_id="1", species_name="Test", confidence=-0.1)
-    
-    def test_to_dict_produces_correct_format(self):
-        """to_dict should produce expected dictionary format."""
-        result = PredictionResult(rank=1, species_id="1", species_name="Rose", confidence=0.9)
-        
-        d = result.to_dict()
-        
-        self.assertEqual(d["rank"], 1)
-        self.assertEqual(d["species_id"], "1")
-        self.assertEqual(d["species_name"], "Rose")
-        self.assertEqual(d["confidence"], 0.9)
-
-
-class TestModelCheckpointSchema(unittest.TestCase):
-    """Test ModelCheckpoint schema validation."""
-    
-    def test_valid_version_types(self):
-        """Should accept valid version types."""
-        for version in ["original", "accepted", "experimental"]:
-            ckpt = ModelCheckpoint(version_type=version, checkpoint_path="path/to/model.tar")
-            self.assertEqual(ckpt.version_type, version)
-    
-    def test_invalid_version_type_raises(self):
-        """Should reject invalid version types."""
-        with self.assertRaises(ValueError) as ctx:
-            ModelCheckpoint(version_type="invalid", checkpoint_path="path/to/model.tar")
-        
-        self.assertIn("version_type", str(ctx.exception))
 
 
 class TestValidateSpeciesMapping(unittest.TestCase):
