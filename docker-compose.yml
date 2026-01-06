@@ -9,6 +9,7 @@ services:
     volumes:
       - ./backend:/app
       - backend_db:/app/db
+      - ./service-account-key.json:/app/service-account-key.json:ro
     environment:
       - DEBUG=${DEBUG:-True}
       - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
@@ -47,6 +48,7 @@ services:
       - "9000:9000"
     volumes:
       - ./ml:/app
+      - ./service-account-key.json:/app/service-account-key.json:ro
     environment:
       - MODEL_PATH=/app/models
       - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
