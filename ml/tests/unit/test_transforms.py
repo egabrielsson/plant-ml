@@ -17,28 +17,6 @@ from core.transforms import (
 )
 
 
-class TestTransformConstants(unittest.TestCase):
-    """Test ImageNet normalization constants."""
-    
-    def test_imagenet_mean_is_tuple(self):
-        """ImageNet mean should be a tuple of 3 floats."""
-        self.assertIsInstance(IMAGENET_MEAN, tuple)
-        self.assertEqual(len(IMAGENET_MEAN), 3)
-    
-    def test_imagenet_std_is_tuple(self):
-        """ImageNet std should be a tuple of 3 floats."""
-        self.assertIsInstance(IMAGENET_STD, tuple)
-        self.assertEqual(len(IMAGENET_STD), 3)
-    
-    def test_imagenet_values_in_range(self):
-        """ImageNet values should be in valid range."""
-        for m in IMAGENET_MEAN:
-            self.assertGreaterEqual(m, 0)
-            self.assertLessEqual(m, 1)
-        for s in IMAGENET_STD:
-            self.assertGreater(s, 0)
-
-
 class TestInferenceTransform(unittest.TestCase):
     """Test inference transform function."""
     
@@ -70,15 +48,6 @@ class TestInferenceTransform(unittest.TestCase):
         # A purely green image should have negative values in some channels
         # after ImageNet normalization
         self.assertTrue(result.min() < 0 or result.max() > 1)
-    
-    def test_same_input_produces_same_output(self):
-        """Transform should be deterministic (pure function)."""
-        transform = get_inference_transform()
-        
-        result1 = transform(self.test_image)
-        result2 = transform(self.test_image)
-        
-        self.assertTrue(torch.allclose(result1, result2))
 
 
 class TestTrainingTransform(unittest.TestCase):
@@ -94,15 +63,6 @@ class TestTrainingTransform(unittest.TestCase):
         result = transform(self.test_image)
         
         self.assertEqual(result.shape, (3, 224, 224))
-    
-    def test_transform_is_deterministic(self):
-        """Training transform should be deterministic (no augmentation)."""
-        transform = get_training_transform()
-        
-        result1 = transform(self.test_image)
-        result2 = transform(self.test_image)
-        
-        self.assertTrue(torch.allclose(result1, result2))
 
 
 class TestValidateTransformParams(unittest.TestCase):

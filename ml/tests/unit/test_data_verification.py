@@ -227,31 +227,24 @@ class TestFeatureCacheValidation(unittest.TestCase):
 class TestExtractModelState(unittest.TestCase):
     """Test model state extraction."""
     
-    def test_extracts_from_model_key(self):
-        """Should extract from 'model' key."""
+    def test_extracts_from_various_checkpoint_formats(self):
+        """Should extract from 'model', 'model_state_dict', or raw state dict."""
         state = {"conv1.weight": torch.randn(64, 3, 7, 7)}
-        checkpoint = {"model": state}
         
-        result = extract_model_state(checkpoint)
+        # Test 'model' key
+        checkpoint1 = {"model": state}
+        result1 = extract_model_state(checkpoint1)
+        self.assertEqual(result1, state)
         
-        self.assertEqual(result, state)
-    
-    def test_extracts_from_model_state_dict_key(self):
-        """Should extract from 'model_state_dict' key."""
-        state = {"conv1.weight": torch.randn(64, 3, 7, 7)}
-        checkpoint = {"model_state_dict": state}
+        # Test 'model_state_dict' key
+        checkpoint2 = {"model_state_dict": state}
+        result2 = extract_model_state(checkpoint2)
+        self.assertEqual(result2, state)
         
-        result = extract_model_state(checkpoint)
-        
-        self.assertEqual(result, state)
-    
-    def test_extracts_from_raw_state_dict(self):
-        """Should detect and return raw state dict."""
-        checkpoint = {"conv1.weight": torch.randn(64, 3, 7, 7)}
-        
-        result = extract_model_state(checkpoint)
-        
-        self.assertIn("conv1.weight", result)
+        # Test raw state dict
+        checkpoint3 = {"conv1.weight": torch.randn(64, 3, 7, 7)}
+        result3 = extract_model_state(checkpoint3)
+        self.assertIn("conv1.weight", result3)
     
     def test_raises_for_missing_state(self):
         """Should raise KeyError for missing state."""

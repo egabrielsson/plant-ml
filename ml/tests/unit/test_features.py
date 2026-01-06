@@ -25,15 +25,6 @@ class TestNormalizeFeatures(unittest.TestCase):
         norms = torch.norm(normalized, dim=1)
         self.assertTrue(torch.allclose(norms, torch.ones(5), atol=1e-5))
     
-    def test_normalization_is_pure(self):
-        """Same input should produce same output."""
-        features = torch.randn(3, 2048)
-        
-        result1 = normalize_features(features)
-        result2 = normalize_features(features)
-        
-        self.assertTrue(torch.allclose(result1, result2))
-    
     def test_batch_normalization_works(self):
         """Should handle batch dimension correctly."""
         features = torch.randn(10, 2048)

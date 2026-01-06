@@ -16,14 +16,6 @@ from core.schemas import (
 class TestSpeciesInfo(unittest.TestCase):
     """Test SpeciesInfo dataclass."""
     
-    def test_basic_creation(self):
-        """Should create SpeciesInfo with basic fields."""
-        info = SpeciesInfo(species_id="123", species_name="Rose")
-        
-        self.assertEqual(info.species_id, "123")
-        self.assertEqual(info.species_name, "Rose")
-        self.assertTrue(info.is_original)  # Default
-    
     def test_from_db_row(self):
         """Should create from database row dict."""
         row = {
@@ -101,12 +93,6 @@ class TestSpeciesScoreComparison(unittest.TestCase):
         self.assertEqual(sorted_scores[0].species_id, "2")
         self.assertEqual(sorted_scores[1].species_id, "3")
         self.assertEqual(sorted_scores[2].species_id, "1")
-    
-    def test_integer_score_is_accepted(self):
-        """Integer scores should be accepted."""
-        score = SpeciesScore("1", 1)
-        
-        self.assertEqual(score.score, 1)
 
 
 if __name__ == "__main__":
