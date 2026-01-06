@@ -15,8 +15,7 @@ from core.features import extract_features_from_tensor, normalize_features
 from core.prediction import run_prediction_pipeline
 
 ML_DIR = Path(__file__).resolve().parent
-
-from db import get_species_mapping, get_species_ids, get_prototypes, get_model_checkpoint_path
+from db import get_species_mapping, get_species_ids, get_prototypes, get_active_checkpoint_path, get_model_checkpoint_path
 from utils.gcs import download_from_gcs, file_exists_in_gcs, CACHE_DIR
 
 LOCAL_CACHE_DIR = CACHE_DIR
@@ -30,41 +29,74 @@ _checkpoint_cache = None
 _prototypes_cache = None
 
 
-def _get_checkpoint_path(use_experimental=True):
-    """
-    Get checkpoint path
-    """
+def clear_cache():
+    """Clear all in-memory caches to force reload from database."""
+    global _species_map_cache, _checkpoint_cache, _prototypes_cache
+    _species_map_cache = None
+    _checkpoint_cache = None
+    _prototypes_cache = None
+    print("[model_loader] Cache cleared")
 
-    versions_to_try = []
-    if use_experimental:
-        versions_to_try.append("experimental")
-    versions_to_try.extend(["accepted", "original"])
+
+def _get_checkpoint_path():
+    """
+    Resolve a valid checkpoint path, preferring the active model.
+    Falls back to 'accepted' then 'original' if active is missing.
+    """
+    candidates = []
+    active = get_active_checkpoint_path()
+    if active:
+        candidates.append(active)
+    # Fallbacks by version type
+    for vt in ["accepted", "original"]:
+        cp = get_model_checkpoint_path(vt)
+        if cp:
+            candidates.append(cp)
     
-    for version_type in versions_to_try:
-        gcs_blob_path = get_model_checkpoint_path(version_type)
-        if not gcs_blob_path:
-            continue
+    last_error = None
+    for gcs_blob_path in candidates:
+        # Try multiple local paths
+        potential_paths = [
+            ML_DIR / gcs_blob_path,  # Direct path from ML_DIR (e.g., ml/models/resnet50_original.tar)
+            LOCAL_CACHE_DIR / Path(gcs_blob_path).name,  # Cache directory with filename only
+        ]
         
-        # Check if already cached locally
-        local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
-        if local_path.exists():
-            print(f"[model_loader] Using cached {version_type} checkpoint: {local_path.name}")
-            return local_path
+        # Check if any local path exists
+        for local_path in potential_paths:
+            if local_path.exists():
+                print(f"[model_loader] Using local checkpoint: {local_path}")
+                return local_path
         
-        # Check if exists in GCS
-        if file_exists_in_gcs(gcs_blob_path):
-            print(f"[model_loader] Downloading {version_type} checkpoint from GCS...")
-            downloaded_path = download_from_gcs(gcs_blob_path, local_path)
-            print(f"[model_loader] Downloaded to: {downloaded_path}")
-            return downloaded_path
+        # Try GCS download to cache directory
+        try:
+            local_path = LOCAL_CACHE_DIR / Path(gcs_blob_path).name
+            if file_exists_in_gcs(gcs_blob_path):
+                print(f"[model_loader] Downloading checkpoint from GCS: {gcs_blob_path}")
+                downloaded_path = download_from_gcs(gcs_blob_path, local_path)
+                print(f"[model_loader] Downloaded to: {downloaded_path}")
+                return downloaded_path
+        except Exception as e:
+            last_error = e
+            print(f"[model_loader] GCS check/download failed for {gcs_blob_path}: {e}")
     
-    raise FileNotFoundError("No model checkpoint found in GCS or locally")
+    raise FileNotFoundError(f"No valid checkpoint found. Last error: {last_error}")
 
 
 def _load_checkpoint() -> dict:
     global _checkpoint_cache
     if _checkpoint_cache is None:
-        _checkpoint_cache = torch.load(_get_checkpoint_path(), map_location="cpu", weights_only=False)
+        checkpoint_path = _get_checkpoint_path()
+        try:
+            print(f"[model_loader] Loading checkpoint from: {checkpoint_path}")
+            _checkpoint_cache = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+            print(f"[model_loader] Checkpoint loaded successfully")
+        except Exception as e:
+            print(f"[model_loader] ERROR loading checkpoint: {e}")
+            # Try to remove corrupted file and retry once
+            if checkpoint_path.exists():
+                print(f"[model_loader] Removing potentially corrupted file: {checkpoint_path}")
+                checkpoint_path.unlink()
+            raise RuntimeError(f"Failed to load checkpoint from {checkpoint_path}: {e}")
     return _checkpoint_cache
 
 

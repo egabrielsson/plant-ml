@@ -35,3 +35,33 @@ def upload_to_gcs(file):
     public_url = f"https://storage.googleapis.com/{bucket_name}/{blob_name}"
 
     return public_url
+
+
+def file_exists_in_gcs(blob_name: str) -> bool:
+    """Check if the given blob path exists in the configured GCS bucket.
+
+    blob_name should be a path relative to the bucket root
+    "models/resnet50_original.tar".
+    """
+    print("[gcs_utils] Checking existence of blob in GCS:", blob_name)
+    try:
+        if not blob_name:
+            return False
+
+        bucket_name = os.environ.get("GCS_BUCKET_NAME")
+        print("[gcs_utils] Using bucket:", bucket_name)
+        if not bucket_name:
+            # Without the bucket configured we treat as not existing
+            return False
+
+        client = get_gcs_client()
+        print("[gcs_utils] GCS client obtained")
+        bucket = client.bucket(bucket_name)
+        print("[gcs_utils] Bucket object obtained")
+        blob = bucket.blob(blob_name)
+        print("[gcs_utils] Blob existence check result:", blob.exists())
+        return blob.exists()
+    except Exception as e:
+        # Be conservative: on any error, do not expose the entry
+        print(f"[gcs_utils] ERROR checking blob existence: {type(e).__name__}: {e}")
+        return False

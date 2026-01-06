@@ -1,3 +1,7 @@
+/**
+ * AppLayout Component
+ * The main layout wrapper for the application.
+ */
 import { Outlet } from "@tanstack/react-router";
 
 export const AppLayout = () => (
