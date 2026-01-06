@@ -1,8 +1,10 @@
 """
 Tests for data loading from sources.
+Tests use services instead of model_loader.
 """
 
 import unittest
+from pathlib import Path
 
 import torch
 
@@ -12,13 +14,9 @@ from db import (
     get_database_stats,
     DB_PATH,
 )
-from model_loader import (
-    load_model,
-    load_species_mapping,
-    load_index_to_species_id,
-    load_prototypes,
-    clear_cache,
-)
+from services import ModelService, PredictionService
+import db
+import utils.gcs as gcs_module
 from utils.gcs import file_exists_in_gcs
 
 
@@ -30,14 +28,23 @@ class TestDatabaseLoading(unittest.TestCase):
         """Check if database exists before running tests."""
         if not DB_PATH.exists():
             raise unittest.SkipTest(f"Database not found at {DB_PATH}. Cannot test data loading.")
+        
+        # Initialize services
+        ML_DIR = Path(__file__).resolve().parent.parent.parent
+        cls.model_service = ModelService(
+            db_module=db,
+            gcs_module=gcs_module,
+            cache_dir=gcs_module.CACHE_DIR,
+            ml_dir=ML_DIR,
+        )
     
     def setUp(self):
         """Clear caches before each test."""
-        clear_cache()
+        self.model_service.clear_cache()
     
     def test_load_species_mapping_from_database(self):
         """Test that species mapping is actually loaded from database."""
-        mapping = load_species_mapping()
+        mapping = self.model_service.load_species_mapping()
         
         # Verify it loaded successfully
         self.assertIsNotNone(mapping)
@@ -66,7 +73,7 @@ class TestDatabaseLoading(unittest.TestCase):
     
     def test_load_prototypes_from_database(self):
         """Test that prototypes are loaded from database."""
-        prototypes, thresholds = load_prototypes()
+        prototypes, thresholds = self.model_service.load_prototypes()
         
         # Verify it loaded successfully
         self.assertIsNotNone(prototypes)
@@ -99,15 +106,24 @@ class TestModelLoading(unittest.TestCase):
         """Check if database exists before running tests."""
         if not DB_PATH.exists():
             raise unittest.SkipTest(f"Database not found at {DB_PATH}. Cannot test model loading.")
+        
+        # Initialize services
+        ML_DIR = Path(__file__).resolve().parent.parent.parent
+        cls.model_service = ModelService(
+            db_module=db,
+            gcs_module=gcs_module,
+            cache_dir=gcs_module.CACHE_DIR,
+            ml_dir=ML_DIR,
+        )
     
     def setUp(self):
         """Clear caches before each test."""
-        clear_cache()
+        self.model_service.clear_cache()
     
     def test_load_model_from_source(self):
         """Test that model is actually loaded from GCS/database."""
         try:
-            model = load_model()
+            model = self.model_service.load_model()
         except FileNotFoundError as e:
             raise unittest.SkipTest(f"Model checkpoint not available: {e}")
         
@@ -137,15 +153,24 @@ class TestIndexToSpeciesIdMapping(unittest.TestCase):
         """Check if database exists before running tests."""
         if not DB_PATH.exists():
             raise unittest.SkipTest(f"Database not found at {DB_PATH}.")
+        
+        # Initialize services
+        ML_DIR = Path(__file__).resolve().parent.parent.parent
+        cls.model_service = ModelService(
+            db_module=db,
+            gcs_module=gcs_module,
+            cache_dir=gcs_module.CACHE_DIR,
+            ml_dir=ML_DIR,
+        )
     
     def setUp(self):
         """Clear caches before each test."""
-        clear_cache()
+        self.model_service.clear_cache()
     
     def test_load_index_to_species_id(self):
         """Test loading index to species ID mapping and consistency."""
-        index_to_id = load_index_to_species_id()
-        species_map = load_species_mapping()
+        index_to_id = self.model_service.load_index_to_species_id()
+        species_map = self.model_service.load_species_mapping()
         
         # Verify it loaded successfully
         self.assertIsNotNone(index_to_id)
@@ -193,10 +218,19 @@ class TestLoadedDataAssumptions(unittest.TestCase):
         """Check if database exists before running tests."""
         if not DB_PATH.exists():
             raise unittest.SkipTest(f"Database not found at {DB_PATH}.")
+        
+        # Initialize services
+        ML_DIR = Path(__file__).resolve().parent.parent.parent
+        cls.model_service = ModelService(
+            db_module=db,
+            gcs_module=gcs_module,
+            cache_dir=gcs_module.CACHE_DIR,
+            ml_dir=ML_DIR,
+        )
     
     def setUp(self):
         """Clear caches before each test."""
-        clear_cache()
+        self.model_service.clear_cache()
     
     def test_database_has_species(self):
         """Assumption: Database should have at least one species."""
@@ -206,7 +240,7 @@ class TestLoadedDataAssumptions(unittest.TestCase):
     
     def test_species_mapping_consistency(self):
         """Assumption: Species IDs in mapping should match IDs in database."""
-        mapping = load_species_mapping()
+        mapping = self.model_service.load_species_mapping()
         db_ids = set(get_species_ids())
         mapping_ids = set(mapping.keys())
         

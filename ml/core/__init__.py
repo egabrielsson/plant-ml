@@ -12,12 +12,6 @@ from .features import (
     extract_features_from_tensor,
     normalize_features,
 )
-from .prediction import (
-    compute_fc_probabilities,
-    compute_prototype_scores,
-    merge_and_rank_scores,
-    normalize_scores,
-)
 from .schemas import PredictionResult, SpeciesScore
 
 __all__ = [
@@ -27,10 +21,6 @@ __all__ = [
     "IMAGENET_STD",
     "extract_features_from_tensor",
     "normalize_features",
-    "compute_fc_probabilities",
-    "compute_prototype_scores",
-    "merge_and_rank_scores",
-    "normalize_scores",
     "PredictionResult",
     "SpeciesScore",
 ]

@@ -30,21 +30,6 @@ def normalize_features(features: torch.Tensor, dim: int = 1) -> torch.Tensor:
     return F.normalize(features, p=2, dim=dim)
 
 
-def compute_cosine_similarity(
-    features: torch.Tensor,
-    prototype: torch.Tensor,
-) -> torch.Tensor:
-    """
-    Compute cosine similarity between features and a prototype.
-    """
-    # Ensure prototype is 2D for batch computation
-    if prototype.dim() == 1:
-        prototype = prototype.unsqueeze(0)
-    
-    # Compute cosine similarity along feature dimension
-    return F.cosine_similarity(features, prototype, dim=1)
-
-
 def compute_discriminative_direction(
     positive_features: torch.Tensor,
     negative_features: torch.Tensor,

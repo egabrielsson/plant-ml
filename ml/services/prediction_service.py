@@ -8,10 +8,10 @@ from typing import Dict, List, Optional, Union
 import torch
 from PIL import Image
 
-from ..core.transforms import get_inference_transform
-from ..core.features import extract_features_from_tensor, normalize_features
-from ..core.prediction import run_prediction_pipeline
-from ..core.schemas import PredictionResult
+from core.transforms import get_inference_transform
+from core.features import extract_features_from_tensor, normalize_features
+from core.prediction import run_prediction_pipeline
+from core.schemas import PredictionResult
 
 
 class PredictionService:
@@ -96,53 +96,4 @@ class PredictionService:
             List of prediction lists (one per image)
         """
         return [self.predict(img, top_k=top_k) for img in images]
-
-
-def predict_with_loaded_resources(
-    pil_image: Image.Image,
-    model: torch.nn.Module,
-    species_map: Dict[str, str],
-    index_to_id: List[str],
-    prototypes: Dict[str, torch.Tensor],
-    thresholds: Dict[str, float],
-    top_k: int = 5,
-) -> List[Dict]:
-    """
-    Predict with pre-loaded resources (for backward compatibility).
-    
-    This function allows using the new pure functions while maintaining
-    the old API for existing code.
-    
-    Args:
-        pil_image: PIL Image to predict
-        model: Loaded model
-        species_map: Species ID to name mapping
-        index_to_id: FC index to species ID mapping
-        prototypes: Prototype tensors
-        thresholds: Similarity thresholds
-        top_k: Number of predictions
-        
-    Returns:
-        List of prediction dicts (old format)
-    """
-    transform = get_inference_transform()
-    image_tensor = transform(pil_image.convert("RGB")).unsqueeze(0)
-    
-    with torch.no_grad():
-        logits = model(image_tensor)
-        features = extract_features_from_tensor(model, image_tensor)
-        features_norm = normalize_features(features)
-    
-    results = run_prediction_pipeline(
-        logits=logits,
-        features=features_norm,
-        index_to_species_id=index_to_id,
-        species_map=species_map,
-        prototypes=prototypes,
-        thresholds=thresholds,
-        top_k=top_k,
-    )
-    
-    # Convert to old dict format
-    return [r.to_dict() for r in results]
 
