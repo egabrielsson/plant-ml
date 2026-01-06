@@ -1,28 +1,30 @@
 # Train new species using discriminative prototypes
-# Uses database for species, prototypes, and training history
 
 import argparse
-import sys
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
 import numpy as np
 from PIL import Image
-from torchvision import models, transforms
+from torchvision import models
 
-# Add ml/ to path for imports
-ML_DIR = Path(__file__).parent.parent.parent
-if str(ML_DIR) not in sys.path:
-    sys.path.insert(0, str(ML_DIR))
-
-# Add retrain_model to path for feature_cache import
-RETRAIN_MODEL_DIR = Path(__file__).parent
-if str(RETRAIN_MODEL_DIR) not in sys.path:
-    sys.path.insert(0, str(RETRAIN_MODEL_DIR))
-
-from feature_cache import load_feature_cache, copy_cache, add_to_feature_cache, get_cache_stats
-from ml.db import (
+# Import from new structure
+from core.features import (
+    extract_features_from_tensor,
+    normalize_features,
+    compute_discriminative_direction,
+    compute_optimal_threshold,
+)
+from core.transforms import get_training_transform
+from training.feature_cache import (
+    load_feature_cache,
+    copy_cache,
+    add_to_feature_cache,
+    get_cache_stats,
+)
+from data.serialization import extract_model_state, extract_checkpoint_metadata
+from db import (
     add_species,
     add_prototype,
     add_training_record,
@@ -34,10 +36,11 @@ from ml.db import (
     get_model_checkpoint_path,
     set_model_checkpoint_path,
 )
-from ml.utils.gcs import download_checkpoint, upload_checkpoint, CACHE_DIR
+from utils.gcs import download_checkpoint, upload_checkpoint, CACHE_DIR
 
-# Paths
-NEW_SPECIES_ROOT = RETRAIN_MODEL_DIR / "new_species"
+# Paths - scripts run from ml/ directory
+ML_DIR = Path(__file__).resolve().parent.parent
+NEW_SPECIES_ROOT = ML_DIR / "training" / "new_species"
 DB_PATH = ML_DIR / "ml_data.db"
 LOCAL_CACHE_DIR = CACHE_DIR
 
@@ -48,7 +51,7 @@ HARD_NEGATIVE_RATIO = 0.5
 
 
 def find_new_species():
-    """Find folders with training images in new_species/"""
+    """Find folders with training images in training/new_species/"""
     if not NEW_SPECIES_ROOT.exists():
         NEW_SPECIES_ROOT.mkdir(parents=True, exist_ok=True)
         return []
@@ -63,29 +66,9 @@ def find_new_species():
     return species
 
 
-def extract_features(model, x):
-    """Forward pass up to avgpool, skip FC layer."""
-    x = model.conv1(x)
-    x = model.bn1(x)
-    x = model.relu(x)
-    x = model.maxpool(x)
-    x = model.layer1(x)
-    x = model.layer2(x)
-    x = model.layer3(x)
-    x = model.layer4(x)
-    x = model.avgpool(x)
-    x = torch.flatten(x, 1)
-    return x
-
-
 def extract_features_batch(model, images, device, desc="Extracting"):
     """Extract features from a batch of images."""
-    transform = transforms.Compose([
-        transforms.Resize(256),
-        transforms.CenterCrop(224),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-    ])
+    transform = get_training_transform()
     
     features_list = []
     model.eval()
@@ -97,7 +80,7 @@ def extract_features_batch(model, images, device, desc="Extracting"):
             try:
                 img = Image.open(img_path).convert("RGB")
                 x = transform(img).unsqueeze(0).to(device)
-                feat = extract_features(model, x)
+                feat = extract_features_from_tensor(model, x)
                 features_list.append(feat.cpu())
             except Exception:
                 pass  # Skip bad images
@@ -109,44 +92,38 @@ def extract_features_batch(model, images, device, desc="Extracting"):
 
 
 def compute_discriminative_prototype(positive_features, negative_features):
-    """LDA-like: find direction that separates positive from negative."""
-    pos_norm = F.normalize(positive_features, dim=1)
-    neg_norm = F.normalize(negative_features, dim=1)
+    """LDA-like: find direction that separates positive from negative.
     
-    pos_mean = pos_norm.mean(dim=0)
-    neg_mean = neg_norm.mean(dim=0)
+    Uses pure functions from core.features.
+    """
+    # Compute discriminative direction
+    prototype, stats = compute_discriminative_direction(positive_features, negative_features)
     
-    diff = pos_mean - neg_mean
-    prototype = F.normalize(diff.unsqueeze(0), dim=1).squeeze(0)
+    # Compute similarities for threshold calculation
+    pos_norm = normalize_features(positive_features)
+    neg_norm = normalize_features(negative_features)
     
-    # Compute similarities
     pos_sims = (pos_norm @ prototype).numpy()
     neg_sims = (neg_norm @ prototype).numpy()
     
-    print(f"\n    Positive similarities: min={pos_sims.min():.4f}, max={pos_sims.max():.4f}, mean={pos_sims.mean():.4f}")
-    print(f"    Negative similarities: min={neg_sims.min():.4f}, max={neg_sims.max():.4f}, mean={neg_sims.mean():.4f}")
+    print(f"\n    Positive similarities: min={stats['pos_min']:.4f}, max={stats['pos_max']:.4f}, mean={stats['pos_mean']:.4f}")
+    print(f"    Negative similarities: min={stats['neg_min']:.4f}, max={stats['neg_max']:.4f}, mean={stats['neg_mean']:.4f}")
     
-    # threshold = midpoint between class means
-    pos_proj_mean = pos_sims.mean()
-    neg_proj_mean = neg_sims.mean()
-    threshold = (pos_proj_mean + neg_proj_mean) / 2
-    
-    pos_correct = (pos_sims > threshold).sum()
-    neg_correct = (neg_sims <= threshold).sum()
-    accuracy = (pos_correct + neg_correct) / (len(pos_sims) + len(neg_sims))
-    
-    pos_recall = pos_correct / len(pos_sims)
-    neg_rejection = neg_correct / len(neg_sims)
+    # Compute optimal threshold and metrics
+    threshold, metrics = compute_optimal_threshold(
+        torch.tensor(pos_sims),
+        torch.tensor(neg_sims)
+    )
     
     print(f"    Threshold: {threshold:.4f}")
-    print(f"    Training accuracy: {100*accuracy:.1f}%")
-    print(f"      Positive recall: {100*pos_recall:.1f}%")
-    print(f"      Negative rejection: {100*neg_rejection:.1f}%")
+    print(f"    Training accuracy: {100*metrics['accuracy']:.1f}%")
+    print(f"      Positive recall: {100*metrics['positive_recall']:.1f}%")
+    print(f"      Negative rejection: {100*metrics['negative_rejection']:.1f}%")
     
     return prototype, threshold, {
-        "positive_recall": float(pos_recall),
-        "negative_rejection": float(neg_rejection),
-        "overall_accuracy": float(accuracy),
+        "positive_recall": metrics["positive_recall"],
+        "negative_rejection": metrics["negative_rejection"],
+        "overall_accuracy": metrics["accuracy"],
     }
 
 
@@ -202,7 +179,7 @@ def main():
     print(f"Using device: {device}")
     
     # 1. Find new species
-    print("\n[1] Scanning new_species/...")
+    print("\n[1] Scanning training/new_species/...")
     new_species = find_new_species()
     if not new_species:
         print("  No species found!")
@@ -222,16 +199,19 @@ def main():
     print(f"  Loading: {base_checkpoint.name}")
     ckpt = torch.load(base_checkpoint, map_location="cpu", weights_only=False)
     
+    # Extract metadata using pure function
+    metadata = extract_checkpoint_metadata(ckpt)
+    
     # Get species info from SQLite
     old_species_map = get_species_mapping()
     old_species_ids = get_species_ids()
     print(f"  [DB] Loaded {len(old_species_ids)} species IDs")
     
     # Get existing prototypes from checkpoint
-    existing_prototypes = ckpt.get("prototypes", {})
-    existing_thresholds = ckpt.get("prototype_thresholds", {})
+    existing_prototypes = metadata.get("prototypes", {})
+    existing_thresholds = metadata.get("prototype_thresholds", {})
     
-    num_old = ckpt.get("num_old_classes", 1081)
+    num_old = metadata.get("num_old_classes", 1081)
     print(f"  FC classes: {num_old}")
     print(f"  Existing prototypes: {len(existing_prototypes)}")
     
@@ -240,7 +220,7 @@ def main():
     model = models.resnet50(weights=None)
     model.fc = torch.nn.Linear(2048, num_old)
     
-    state = ckpt.get("model") or ckpt.get("model_state_dict")
+    state = extract_model_state(ckpt)
     model.load_state_dict(state, strict=False)
     model.to(device)
     model.eval()
@@ -272,11 +252,11 @@ def main():
         # Extract positive features
         print(f"    Extracting positive features ({len(images)} images)...")
         pos_features = extract_features_batch(model, images, device, "Positive")
-        pos_norm = F.normalize(pos_features, dim=1)
+        pos_norm = normalize_features(pos_features)
         pos_mean = pos_norm.mean(dim=0)
         
         # Use cached negative features
-        all_neg_norm = F.normalize(all_neg_features, dim=1)
+        all_neg_norm = normalize_features(all_neg_features)
         
         # find hardest negatives (most similar to positive)
         neg_similarities = (all_neg_norm @ pos_mean).numpy()
@@ -296,7 +276,7 @@ def main():
         
         print(f"    Selected {len(selected_indices)} negatives: {num_hard} hard + {num_easy} easy")
         
-        # Compute discriminative prototype
+        # Compute discriminative prototype using pure functions
         prototype, threshold, metrics = compute_discriminative_prototype(pos_features, neg_features)
         
         # new species get IDs after the last existing one
@@ -330,7 +310,7 @@ def main():
     # 6. Save experimental checkpoint
     print("\n[6] Saving experimental checkpoint...")
     new_ckpt = {
-        "model": ckpt.get("model") or ckpt.get("model_state_dict"),
+        "model": extract_model_state(ckpt),
         "species_ids": old_species_ids,
         "species_map": old_species_map,
         "prototypes": prototypes,
@@ -370,3 +350,4 @@ def main():
 
 if __name__ == "__main__":
     exit(main())
+

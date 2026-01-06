@@ -1,12 +1,18 @@
 # Plant species classifier - loads model and runs predictions
+# This module provides backward-compatible interface using new pure functions
 
 from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
-import torchvision.transforms as transforms
 from PIL import Image
 from torchvision import models
+
+# Import new pure functions
+from core.transforms import get_inference_transform
+from core.features import extract_features_from_tensor, normalize_features
+from core.prediction import run_prediction_pipeline
 
 ML_DIR = Path(__file__).resolve().parent
 
@@ -119,17 +125,11 @@ def load_prototypes():
 
 
 def extract_features(model, x):
-    """Extract features before FC layer."""
-    x = model.conv1(x)
-    x = model.bn1(x)
-    x = model.relu(x)
-    x = model.maxpool(x)
-    x = model.layer1(x)
-    x = model.layer2(x)
-    x = model.layer3(x)
-    x = model.layer4(x)
-    x = model.avgpool(x)
-    return torch.flatten(x, 1)
+    """Extract features before FC layer.
+    
+    Delegates to pure function from core.features.
+    """
+    return extract_features_from_tensor(model, x)
 
 
 def clear_cache():
@@ -139,15 +139,26 @@ def clear_cache():
     _prototypes_cache = None
 
 
-def predict_species(image_path=None, model=None, species_map=None, index_to_id=None, top_k=5, prototypes=None, thresholds=None, pil_image=None):
+def predict_species(
+    image_path=None,
+    model=None,
+    species_map=None,
+    index_to_id=None,
+    top_k=5,
+    prototypes=None,
+    thresholds=None,
+    pil_image=None
+):
+    """
+    Predict species for an image.
+    
+    Uses new pure prediction pipeline internally.
+    """
     if prototypes is None or thresholds is None:
         prototypes, thresholds = load_prototypes()
     
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-    ])
+    # Get transform
+    transform = get_inference_transform()
     
     # Accept either a file path or a PIL image directly
     if pil_image is not None:
@@ -156,63 +167,27 @@ def predict_species(image_path=None, model=None, species_map=None, index_to_id=N
         image = Image.open(image_path).convert('RGB')
     else:
         raise ValueError("Either image_path or pil_image must be provided")
+    
     image_tensor = transform(image).unsqueeze(0)
     
     with torch.no_grad():
-        output = model(image_tensor)
-        fc_probs = F.softmax(output, dim=1)[0]
-        
-        all_scores = []
-        
-        # FC predictions (original species)
-        for i in range(min(output.size(1), len(index_to_id))):
-            sid = index_to_id[i]
-            if sid not in prototypes:
-                all_scores.append((sid, fc_probs[i].item()))
-        
-        # prototype predictions (new species)
-        if prototypes:
-            features = extract_features(model, image_tensor)
-            features_norm = F.normalize(features, dim=1)
-            
-            for species_id, proto in prototypes.items():
-                proto = proto.unsqueeze(0) if proto.dim() == 1 else proto
-                sim = F.cosine_similarity(features_norm, proto).item()
-                threshold = thresholds.get(species_id, 0.3)
-                
-                if sim > threshold:
-                    margin = sim - threshold
-                    score = min(1, margin / 0.15) * max(fc_probs.max().item() * 2.5, 0.9)
-                    all_scores.append((species_id, score))
-        
-        all_scores.sort(key=lambda x: x[1], reverse=True)
-        top_scores = all_scores[:top_k]
-        
-        # normalize so confidences sum to 1
-        top_is_prototype = top_scores and top_scores[0][0] in prototypes
-        if top_is_prototype:
-            proto_sid, proto_score = top_scores[0]
-            proto_confidence = min(proto_score, 1.0)
-            remaining = 1.0 - proto_confidence
-            fc_scores = [(sid, s) for sid, s in top_scores[1:] if sid not in prototypes]
-            fc_total = sum(s for _, s in fc_scores)
-            if fc_total > 0 and remaining > 0:
-                fc_scores = [(sid, (s/fc_total) * remaining) for sid, s in fc_scores]
-            top_scores = [(proto_sid, proto_confidence)] + fc_scores[:top_k-1]
-        else:
-            total = sum(s for _, s in top_scores)
-            if total > 0:
-                top_scores = [(sid, s/total) for sid, s in top_scores]
+        logits = model(image_tensor)
+        features = extract_features_from_tensor(model, image_tensor)
+        features_norm = normalize_features(features)
     
-    return [
-        {
-            'rank': i + 1,
-            'species_id': sid,
-            'species_name': species_map.get(str(sid), "Unknown"),
-            'confidence': conf
-        }
-        for i, (sid, conf) in enumerate(top_scores)
-    ]
+    # Use pure prediction pipeline
+    results = run_prediction_pipeline(
+        logits=logits,
+        features=features_norm,
+        index_to_species_id=index_to_id,
+        species_map=species_map,
+        prototypes=prototypes,
+        thresholds=thresholds,
+        top_k=top_k,
+    )
+    
+    # Convert to old dict format for backward compatibility
+    return [r.to_dict() for r in results]
 
 
 if __name__ == "__main__":

@@ -1,24 +1,13 @@
-# Promote experimental model to production
-
 import shutil
 import argparse
-import sys
 from pathlib import Path
 
 import torch
 
-# Add ml/ to path for imports
-ML_DIR = Path(__file__).parent.parent.parent
-if str(ML_DIR) not in sys.path:
-    sys.path.insert(0, str(ML_DIR))
-
-# Add retrain_model to path for feature_cache import
-RETRAIN_MODEL_DIR = Path(__file__).parent
-if str(RETRAIN_MODEL_DIR) not in sys.path:
-    sys.path.insert(0, str(RETRAIN_MODEL_DIR))
-
-from feature_cache import get_cache_stats, copy_cache
-from ml.db import (
+# Import from new structure
+from training.feature_cache import get_cache_stats, copy_cache
+from data.serialization import extract_checkpoint_metadata
+from db import (
     mark_species_accepted,
     update_model_version,
     get_species_count,
@@ -27,12 +16,12 @@ from ml.db import (
     get_model_checkpoint_path,
     set_model_checkpoint_path,
 )
-from ml.utils.gcs import download_checkpoint, upload_checkpoint, file_exists_in_gcs, CACHE_DIR
+from utils.gcs import download_checkpoint, upload_checkpoint, file_exists_in_gcs, CACHE_DIR
 
-NEW_SPECIES_DIR = RETRAIN_MODEL_DIR / "new_species"
+# Paths - scripts run from ml/ directory
+ML_DIR = Path(__file__).resolve().parent.parent
+NEW_SPECIES_DIR = ML_DIR / "training" / "new_species"
 LOCAL_CACHE_DIR = CACHE_DIR
-
-# SQLite database path
 DB_PATH = ML_DIR / "ml_data.db"
 
 
@@ -82,7 +71,7 @@ def main():
     experimental_gcs_path = get_model_checkpoint_path("experimental")
     if not experimental_gcs_path or not file_exists_in_gcs(experimental_gcs_path):
         print(f"\nError: No experimental model found in GCS!")
-        print(f"Run add_species.py first to train a model.")
+        print(f"Run scripts/add_species.py first to train a model.")
         return 1
     
     # Load and show info
@@ -95,9 +84,12 @@ def main():
     
     ckpt = torch.load(experimental_checkpoint, map_location="cpu", weights_only=False)
     
-    num_classes = len(ckpt.get("species_ids", []))
-    new_species = ckpt.get("new_species", [])
-    prototypes = ckpt.get("prototypes", {})
+    # Extract metadata using pure function
+    metadata = extract_checkpoint_metadata(ckpt)
+    
+    num_classes = len(metadata.get("species_ids", []))
+    new_species = metadata.get("new_species", [])
+    prototypes = metadata.get("prototypes", {})
     
     print(f"  Total classes: {num_classes}")
     print(f"  Prototype-based species: {len(prototypes)}")
@@ -136,7 +128,7 @@ def main():
     
     # Remove training images
     if new_species:
-        print("\n Cleaning up new_species folder...")
+        print("\n Cleaning up training/new_species folder...")
         for item in new_species:
             if len(item) == 3:
                 sid, name, folder = item
@@ -145,7 +137,7 @@ def main():
                 folder = name.lower().replace(" ", "_")
             
             if clear_new_species_folder(folder):
-                print(f"  - Removed new_species/{folder}/")
+                print(f"  - Removed training/new_species/{folder}/")
     
     # Show stats
     stats = get_cache_stats("accepted")
@@ -165,9 +157,10 @@ def main():
     print(f"    Species: {db_stats['species']['total']} ({db_stats['species']['added']} user-added)")
     print(f"    Prototypes: {db_stats['prototypes']}")
     
-    print(f"\n  Next: Add more species to new_species/ and run add_species.py")
+    print(f"\n  Next: Add more species to training/new_species/ and run scripts/add_species.py")
     return 0
 
 
 if __name__ == "__main__":
     exit(main())
+
