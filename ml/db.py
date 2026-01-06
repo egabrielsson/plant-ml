@@ -127,6 +127,22 @@ def get_prototypes() -> Tuple[Dict[str, torch.Tensor], Dict[str, float]]:
         return prototypes, thresholds
 
 
+def get_active_checkpoint_path() -> Optional[str]:
+    """
+    Get the checkpoint_path for the currently active model version.
+    Returns None if no active model found.
+    """
+    with get_connection() as conn:
+        cursor = conn.execute('''
+            SELECT checkpoint_path 
+            FROM model_versions 
+            WHERE is_active = 1 
+            LIMIT 1
+        ''')
+        row = cursor.fetchone()
+        return row['checkpoint_path'] if row else None
+
+
 def add_prototype(species_id: str, prototype: torch.Tensor, threshold: float) -> bool:
     """
     Add or update a prototype for a species.

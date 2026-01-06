@@ -6,11 +6,17 @@ import uuid
 import cv2
 import numpy as np
 import requests
+import sqlite3
+import os
+from pathlib import Path
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from .utils.gcs import upload_to_gcs
-from .models import User, Prediction, CareInstructions
+from .utils.gcs import upload_to_gcs, file_exists_in_gcs
+from .models import User, Prediction
+
+
+
 
 def health_check(request):
     """Simple health check endpoint"""
@@ -29,6 +35,66 @@ def generate_user_id():
 
 # Hardcoded admin user ID (16 chars). Only this user is treated as admin.
 ADMIN_USER_ID = "ADMINUSERID12345"
+
+
+def get_ml_db_path():
+    """Get the path to ml_data.db relative to project root"""
+    # In Docker, backend is at /app/backend, so /app/ml/ml_data.db is the mounted path
+    db_path = Path("/app/ml/ml_data.db")
+    if db_path.exists():
+        return db_path
+    
+    # Fallback: try resolving from current file location (for local dev)
+    base_dir = Path(__file__).resolve().parent.parent.parent
+    fallback_path = base_dir / "ml" / "ml_data.db"
+    if fallback_path.exists():
+        return fallback_path
+    
+    # Return the Docker path as default
+    return db_path
+
+
+def query_model_versions():
+    """Query model_versions table from ml_data.db"""
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            SELECT id, version_type, training_accuracy, validation_accuracy, 
+                   test_accuracy, is_active, created_at
+            FROM model_versions
+            ORDER BY created_at DESC
+        """)
+        rows = cursor.fetchall()
+        conn.close()
+        
+        return [dict(row) for row in rows]
+    except Exception as e:
+        raise Exception(f"Failed to query model versions: {str(e)}")
+
+
+def update_model_active_status(model_id, is_active):
+    """Update the is_active status of a model version"""
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path))
+        cursor = conn.cursor()
+        
+        if is_active:
+            # Deactivate all other models
+            cursor.execute("UPDATE model_versions SET is_active = 0")
+            # Activate this one
+            cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (model_id,))
+        else:
+            cursor.execute("UPDATE model_versions SET is_active = 0 WHERE id = ?", (model_id,))
+        
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        raise Exception(f"Failed to update model status: {str(e)}")
 
 
 @csrf_exempt
@@ -326,3 +392,179 @@ def get_my_predictions(request):
     
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+@csrf_exempt
+def admin_models_view(request):
+    """Fetch all model versions from ml_data.db."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    # Admin gate
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            """
+            SELECT id, version_type, training_accuracy, validation_accuracy,
+                   test_accuracy, is_active, created_at, checkpoint_path
+            FROM model_versions
+            ORDER BY created_at DESC
+            """
+        )
+        all_rows = cursor.fetchall()
+        conn.close()
+
+        # Only include rows that have a checkpoint blob present in GCS
+        visible_rows = [
+            row for row in all_rows
+            if row['checkpoint_path'] and file_exists_in_gcs(row['checkpoint_path'])
+        ]
+
+        data = [
+            {
+                "versionId": f"v{row['version_type']}",
+                "timestamp": row['created_at'],
+                "accuracy": row['test_accuracy'] if row['test_accuracy'] is not None else row['validation_accuracy'],
+                "status": "ACTIVE" if row['is_active'] else "INACTIVE",
+            }
+            for row in visible_rows
+        ]
+        return JsonResponse(data, safe=False, status=200)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to fetch models: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def activate_model_view(request):
+    """Activate a specific model version and deactivate others."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        data = json.loads(request.body)
+        version_id = data.get("version_id", "").strip()
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    if not version_id:
+        return JsonResponse({"error": "version_id required"}, status=400)
+
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path))
+        cursor = conn.cursor()
+        
+        # Check if model exists
+        cursor.execute("SELECT id FROM model_versions WHERE version_type = ?", (version_id.replace('v', ''),))
+        model = cursor.fetchone()
+        
+        if not model:
+            conn.close()
+            return JsonResponse({"error": f"Model version {version_id} not found"}, status=404)
+        
+        model_id = model[0]
+        
+        # Deactivate all, activate this one
+        cursor.execute("UPDATE model_versions SET is_active = 0")
+        cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (model_id,))
+        conn.commit()
+        conn.close()
+        
+        # Notify ML service to reload the model
+        try:
+            response = requests.post('http://ml:9000/reload', timeout=10)
+            response.raise_for_status()
+            print(f"ML service reloaded successfully: {response.json()}")
+        except requests.exceptions.RequestException as e:
+            print(f"Warning: Failed to notify ML service: {e}")
+            # Don't fail the request - database update succeeded
+        
+        return JsonResponse({
+            "message": f"Model {version_id} activated",
+            "versionId": version_id,
+            "status": "ACTIVE"
+        }, status=200)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to activate model: {str(e)}"}, status=500)
+
+
+
+@csrf_exempt
+def rollback_model_view(request):
+    """Rollback to the previous active model version."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        # Get the currently active model
+        cursor.execute("SELECT id, version_type, created_at FROM model_versions WHERE is_active = 1 ORDER BY created_at DESC LIMIT 1")
+        current_active = cursor.fetchone()
+        
+        if not current_active:
+            conn.close()
+            return JsonResponse({"error": "No active model found"}, status=400)
+        
+        # Get the second-most recent model (previous)
+        cursor.execute("""
+            SELECT id, version_type, created_at FROM model_versions 
+            WHERE id != ? 
+            ORDER BY created_at DESC 
+            LIMIT 1
+        """, (current_active['id'],))
+        previous = cursor.fetchone()
+        
+        if not previous:
+            conn.close()
+            return JsonResponse({"error": "No previous model version available for rollback"}, status=400)
+        
+        # Deactivate current, activate previous
+        cursor.execute("UPDATE model_versions SET is_active = 0 WHERE id = ?", (current_active['id'],))
+        cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (previous['id'],))
+        conn.commit()
+        conn.close()
+        
+        # Notify ML service to reload the model
+        try:
+            response = requests.post('http://ml:9000/reload', timeout=10)
+            response.raise_for_status()
+            print(f"ML service reloaded successfully: {response.json()}")
+        except requests.exceptions.RequestException as e:
+            print(f"Warning: Failed to notify ML service: {e}")
+            # Don't fail the request - database update succeeded
+        
+        return JsonResponse({
+            "message": f"Rolled back from v{current_active['version_type']} to v{previous['version_type']}",
+            "previousVersionId": f"v{previous['version_type']}",
+            "previousStatus": "ACTIVE"
+        }, status=200)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to rollback: {str(e)}"}, status=500)

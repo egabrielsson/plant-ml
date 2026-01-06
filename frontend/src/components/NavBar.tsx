@@ -1,4 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * NavBar Component
+ */
+
 import React, { useState, useEffect } from 'react';
 import { User as UserIcon, Leaf, Heart, Shield, LogOut, Menu, X, Lock } from 'lucide-react';
 import { useNavigate, useLocation } from '@tanstack/react-router';
@@ -86,7 +90,6 @@ export const NavBar: React.FC = () => {
 
   const handleLogout = () => {
     localStorage.removeItem('userId');
-    localStorage.removeItem('isAdmin');
     navigate({ to: '/auth' });
     setMobileMenuOpen(false);
   };

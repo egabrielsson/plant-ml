@@ -35,6 +35,8 @@ data/*.zip
 data/*.tar
 data/*.7z
 plantcare-ai-479511-5cbaf3570e86.json
+/backend/ml/
 # Service account keys
 backend/service-account-key.json
 ml/service-account-key.json
+
