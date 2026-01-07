@@ -1,0 +1,202 @@
+# PlantCare Kubernetes Deployment
+# All services in one file for simplicity
+# Images built locally with: eval $(minikube docker-env) && docker build
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: plantcare
+
+---
+# ConfigMap for shared configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plantcare-config
+  namespace: plantcare
+data:
+  GCS_BUCKET_NAME: "plantcare-images"
+  DEBUG: "False"
+  OLLAMA_URL: "http://ollama:11434"
+  ML_SERVICE_URL: "http://ml-service:9000"
+
+---
+# Backend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: plantcare
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: plantcare-backend:local
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: plantcare-config
+          env:
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: "/secrets/service-account-key.json"
+          volumeMounts:
+            - name: gcp-creds
+              mountPath: /secrets
+              readOnly: true
+      volumes:
+        - name: gcp-creds
+          secret:
+            secretName: gcp-service-account
+            optional: true
+
+---
+# Backend Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: plantcare
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8000
+      targetPort: 8000
+
+---
+# Frontend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: plantcare
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: plantcare-frontend:local
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 5173
+
+---
+# Frontend Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: plantcare
+spec:
+  selector:
+    app: frontend
+  ports:
+    - port: 80
+      targetPort: 5173
+
+---
+# ML Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-service
+  namespace: plantcare
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ml-service
+  template:
+    metadata:
+      labels:
+        app: ml-service
+    spec:
+      containers:
+        - name: ml-service
+          image: plantcare-ml:local
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 9000
+          envFrom:
+            - configMapRef:
+                name: plantcare-config
+          env:
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: "/secrets/service-account-key.json"
+          volumeMounts:
+            - name: gcp-creds
+              mountPath: /secrets
+              readOnly: true
+      volumes:
+        - name: gcp-creds
+          secret:
+            secretName: gcp-service-account
+            optional: true
+
+---
+# ML Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-service
+  namespace: plantcare
+spec:
+  selector:
+    app: ml-service
+  ports:
+    - port: 9000
+      targetPort: 9000
+
+---
+# Ollama Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: plantcare
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:latest
+          ports:
+            - containerPort: 11434
+
+---
+# Ollama Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: plantcare
+spec:
+  selector:
+    app: ollama
+  ports:
+    - port: 11434
+      targetPort: 11434
