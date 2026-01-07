@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import string
 import base64
@@ -281,7 +282,7 @@ def predict_plant(request):
         
         # Forward the file to ML service
         files = {'file': (uploaded_file.name, uploaded_file.read(), uploaded_file.content_type)}
-        ml_service_url = "http://ml:9000/predict"
+        ml_service_url = os.environ.get('ML_SERVICE_URL', 'http://ml-service:9000') + '/predict'
         
         # Longer timeout for CPU-based Ollama inference (can take 30-60s)
         response = requests.post(ml_service_url, files=files, timeout=300)
