@@ -569,3 +569,51 @@ def rollback_model_view(request):
         }, status=200)
     except Exception as e:
         return JsonResponse({"error": f"Failed to rollback: {str(e)}"}, status=500)
+
+@csrf_exempt
+def model_performance_view(request):
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT mp.version_type, mp.accuracy, mp.precision, mp.recall, 
+                   mp.f1_score, mp.test_size, mp.evaluated_at,
+                   mv.is_active
+            FROM model_performance mp
+            JOIN model_versions mv ON mp.version_type = mv.version_type
+            ORDER BY mv.created_at DESC
+        """)
+        
+        rows = cursor.fetchall()
+        conn.close()
+
+        data = [
+            {
+                "versionId": f"v{row['version_type']}",
+                "accuracy": round(row['accuracy'], 4) if row['accuracy'] else None,
+                "precision": round(row['precision'], 4) if row['precision'] else None,
+                "recall": round(row['recall'], 4) if row['recall'] else None,
+                "f1Score": round(row['f1_score'], 4) if row['f1_score'] else None,
+                "testSize": row['test_size'],
+                "evaluatedAt": row['evaluated_at'],
+                "isActive": bool(row['is_active'])
+            }
+            for row in rows
+        ]
+        
+        return JsonResponse(data, safe=False, status=200)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to fetch performance metrics: {str(e)}"}, status=500)
