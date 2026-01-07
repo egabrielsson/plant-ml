@@ -3,12 +3,17 @@ Feature cache management.
 """
 
 import shutil
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import torch
 
-from ..data.serialization import validate_feature_cache_structure
+# Add ml directory to path if not already there
+ml_dir = Path(__file__).resolve().parent.parent
+if str(ml_dir) not in sys.path:
+    sys.path.insert(0, str(ml_dir))
+from data.serialization import validate_feature_cache_structure
 
 
 # Default cache directory (can be overridden)
