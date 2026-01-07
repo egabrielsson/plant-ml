@@ -55,3 +55,14 @@ export type ModelVersion = {
   topK?: number;
   status: ModelStatus;
 };
+
+export type ModelPerformance = {
+  versionId: string;
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1Score: number;
+  testSize: number;
+  evaluatedAt: string;
+  isActive: boolean;
+};

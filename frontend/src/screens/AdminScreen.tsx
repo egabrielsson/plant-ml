@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { GitCommit, AlertTriangle, RotateCcw } from 'lucide-react';
-import { useAdminModels, useActivateModel, useRollbackModel } from '@/hooks/use-admin-models';
+import { useAdminModels, useActivateModel, useRollbackModel, useModelPerformance } from '@/hooks/use-admin-models';
 import type { ModelStatus } from '@/types';
 
 const StatusBadge = ({ status }: { status: ModelStatus }) => {
@@ -22,6 +22,7 @@ const StatusBadge = ({ status }: { status: ModelStatus }) => {
 
 export const AdminScreen: React.FC = () => {
   const { data: fetchedModels, isLoading, error, refetch } = useAdminModels();
+  const { data: performanceData } = useModelPerformance();
   const { mutate: activate, isPending: isActivating } = useActivateModel();
   const { mutate: rollback, isPending: isRollingBack } = useRollbackModel();
   const [showDeployModal, setShowDeployModal] = useState<string | null>(null);
@@ -102,45 +103,62 @@ export const AdminScreen: React.FC = () => {
                 <th className="px-6 py-3">Version</th>
                 <th className="px-6 py-3">Timestamp</th>
                 <th className="px-6 py-3">Accuracy</th>
+                <th className="px-6 py-3">Precision</th>
+                <th className="px-6 py-3">Recall</th>
+                <th className="px-6 py-3">F1-Score</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {models.map((model) => (
-                <tr key={model.versionId} className="hover:bg-slate-50 transition-colors">
-                  <td className="px-6 py-4 font-medium text-slate-900">{model.versionId}</td>
-                  <td className="px-6 py-4">
-                    {new Date(model.timestamp).toLocaleString()}
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-emerald-500" style={{ width: `${model.accuracy}%` }} />
-                      </div>
-                      <span>{model.accuracy}%</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4"><StatusBadge status={model.status} /></td>
-                  <td className="px-6 py-4 text-right">
-                    {model.status !== 'ACTIVE' && (
-                      <button 
-                        onClick={() => setShowDeployModal(model.versionId)}
-                        disabled={isActivating}
-                        className="disabled:opacity-50 disabled:cursor-not-allowed text-emerald-600 hover:text-emerald-800 font-medium text-xs px-3 py-1 rounded border border-emerald-200 hover:bg-emerald-50 transition-colors"
-                      >
-                        Deploy
-                      </button>
-                    )}
-                    {model.status === 'ACTIVE' && (
-                      <span className="text-xs text-slate-400 italic">Current Production</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {models.map((model) => {
+                const performance = performanceData?.find(p => p.versionId === model.versionId);
+                return (
+                  <tr key={model.versionId} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-6 py-4 font-medium text-slate-900">{model.versionId}</td>
+                    <td className="px-6 py-4">
+                      {new Date(model.timestamp).toLocaleString()}
+                    </td>
+                    <td className="px-6 py-4">
+                      {performance ? (
+                        <div className="flex items-center gap-2">
+                          <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-500" style={{ width: `${performance.accuracy * 100}%` }} />
+                          </div>
+                          <span>{(performance.accuracy * 100).toFixed(1)}%</span>
+                        </div>
+                      ) : '—'}
+                    </td>
+                    <td className="px-6 py-4">
+                      {performance ? `${(performance.precision * 100).toFixed(1)}%` : '—'}
+                    </td>
+                    <td className="px-6 py-4">
+                      {performance ? `${(performance.recall * 100).toFixed(1)}%` : '—'}
+                    </td>
+                    <td className="px-6 py-4">
+                      {performance ? `${(performance.f1Score * 100).toFixed(1)}%` : '—'}
+                    </td>
+                    <td className="px-6 py-4"><StatusBadge status={model.status} /></td>
+                    <td className="px-6 py-4 text-right">
+                      {model.status !== 'ACTIVE' && (
+                        <button 
+                          onClick={() => setShowDeployModal(model.versionId)}
+                          disabled={isActivating}
+                          className="disabled:opacity-50 disabled:cursor-not-allowed text-emerald-600 hover:text-emerald-800 font-medium text-xs px-3 py-1 rounded border border-emerald-200 hover:bg-emerald-50 transition-colors"
+                        >
+                          Deploy
+                        </button>
+                      )}
+                      {model.status === 'ACTIVE' && (
+                        <span className="text-xs text-slate-400 italic">Current Production</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
               {(!models.length && !isLoading) && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-6 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="px-6 py-6 text-center text-sm text-slate-500">
                     No models available.
                   </td>
                 </tr>
