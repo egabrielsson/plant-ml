@@ -1,7 +1,4 @@
-# PlantCare GKE Deployment
-# For Google Kubernetes Engine (cloud deployment)
 ---
-# ConfigMap for shared configuration
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -14,7 +11,6 @@ data:
   ML_SERVICE_URL: "http://ml-service:9000"
 
 ---
-# Backend Deployment
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -58,7 +54,6 @@ spec:
             secretName: gcp-service-account
 
 ---
-# Backend Service
 apiVersion: v1
 kind: Service
 metadata:
@@ -72,7 +67,6 @@ spec:
       targetPort: 8000
 
 ---
-# Frontend Deployment
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -102,7 +96,6 @@ spec:
               cpu: "250m"
 
 ---
-# Frontend Service (LoadBalancer for external access)
 apiVersion: v1
 kind: Service
 metadata:
@@ -117,7 +110,6 @@ spec:
       targetPort: 80
 
 ---
-# ML Service Deployment
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -161,7 +153,6 @@ spec:
             secretName: gcp-service-account
 
 ---
-# ML Service
 apiVersion: v1
 kind: Service
 metadata:
@@ -175,7 +166,6 @@ spec:
       targetPort: 9000
 
 ---
-# Ollama PersistentVolumeClaim
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -189,7 +179,6 @@ spec:
       storage: 10Gi
 
 ---
-# Ollama Deployment (optional - resource intensive)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -226,7 +215,6 @@ spec:
             claimName: ollama-data
 
 ---
-# Ollama Service
 apiVersion: v1
 kind: Service
 metadata:
