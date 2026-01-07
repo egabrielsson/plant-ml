@@ -1,6 +1,7 @@
 # Train new species using discriminative prototypes
 
 import argparse
+import sys
 from pathlib import Path
 
 import torch
@@ -8,6 +9,10 @@ import torch.nn.functional as F
 import numpy as np
 from PIL import Image
 from torchvision import models
+
+ML_DIR = Path(__file__).resolve().parent.parent
+if str(ML_DIR) not in sys.path:
+    sys.path.insert(0, str(ML_DIR))
 
 # Import from new structure
 from core.features import (
@@ -39,7 +44,6 @@ from db import (
 from utils.gcs import download_checkpoint, upload_checkpoint, CACHE_DIR
 
 # Paths - scripts run from ml/ directory
-ML_DIR = Path(__file__).resolve().parent.parent
 NEW_SPECIES_ROOT = ML_DIR / "training" / "new_species"
 DB_PATH = ML_DIR / "ml_data.db"
 LOCAL_CACHE_DIR = CACHE_DIR

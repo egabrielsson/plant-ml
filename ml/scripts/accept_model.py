@@ -1,8 +1,13 @@
 import shutil
 import argparse
+import sys
 from pathlib import Path
 
 import torch
+
+ML_DIR = Path(__file__).resolve().parent.parent
+if str(ML_DIR) not in sys.path:
+    sys.path.insert(0, str(ML_DIR))
 
 # Import from new structure
 from training.feature_cache import get_cache_stats, copy_cache
@@ -19,7 +24,6 @@ from db import (
 from utils.gcs import download_checkpoint, upload_checkpoint, file_exists_in_gcs, CACHE_DIR
 
 # Paths - scripts run from ml/ directory
-ML_DIR = Path(__file__).resolve().parent.parent
 NEW_SPECIES_DIR = ML_DIR / "training" / "new_species"
 LOCAL_CACHE_DIR = CACHE_DIR
 DB_PATH = ML_DIR / "ml_data.db"
