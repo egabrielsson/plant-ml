@@ -294,6 +294,57 @@ def set_model_checkpoint_path(version_type: str, checkpoint_path: str) -> bool:
         return cursor.rowcount > 0
 
 
+def save_model_performance(
+    version_type: str,
+    accuracy: float,
+    precision: float,
+    recall: float,
+    f1_score: float,
+    test_size: int
+) -> bool:
+    with get_connection() as conn:
+        cursor = conn.execute('''
+            INSERT OR REPLACE INTO model_performance (
+                version_type, accuracy, precision, recall, f1_score, 
+                test_size, evaluated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ''', (version_type, accuracy, precision, recall, f1_score, test_size))
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def get_model_performance(version_type: str) -> Optional[Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.execute('''
+            SELECT accuracy, precision, recall, f1_score, test_size, evaluated_at
+            FROM model_performance 
+            WHERE version_type = ?
+        ''', (version_type,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+
+def get_all_performance_metrics() -> Dict[str, Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.execute('''
+            SELECT version_type, accuracy, precision, recall, f1_score, 
+                   test_size, evaluated_at
+            FROM model_performance
+            ORDER BY evaluated_at DESC
+        ''')
+        result = {}
+        for row in cursor:
+            result[row['version_type']] = {
+                'accuracy': row['accuracy'],
+                'precision': row['precision'],
+                'recall': row['recall'],
+                'f1_score': row['f1_score'],
+                'test_size': row['test_size'],
+                'evaluated_at': row['evaluated_at']
+            }
+        return result
+
+
 if __name__ == "__main__":
     print("Database Helper Module")
     print("=" * 50)
