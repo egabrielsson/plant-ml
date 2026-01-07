@@ -66,7 +66,6 @@ export const PipelineLoader = ({ isLoading }: PipelineLoaderProps) => {
         {PIPELINE_STEPS.map((step, index) => {
           const isComplete = index < currentStep;
           const isActive = index === currentStep;
-          const isPending = index > currentStep;
 
           return (
             <div key={step.label} className="flex items-center gap-3">

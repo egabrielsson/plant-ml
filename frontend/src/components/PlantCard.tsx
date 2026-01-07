@@ -13,13 +13,6 @@ type PlantCardProps = {
   showActionButtons?: boolean;
 };
 
-const ISSUE_MESSAGES: Record<string, string> = {
-  too_blurry: "Image appears blurry",
-  too_dark: "Image is too dark",
-  too_bright: "Image is too bright",
-  low_resolution: "Image resolution is low",
-};
-
 export const PlantCard = ({
   imageUrl,
   isLoading = false,
