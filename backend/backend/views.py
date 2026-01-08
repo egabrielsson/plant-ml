@@ -470,32 +470,66 @@ def activate_model_view(request):
     try:
         db_path = get_ml_db_path()
         conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         
-        # Check if model exists
-        cursor.execute("SELECT id FROM model_versions WHERE version_type = ?", (version_id.replace('v', ''),))
+        cursor.execute(
+            "SELECT id, checkpoint_path FROM model_versions WHERE version_type = ?", 
+            (version_id.replace('v', ''),)
+        )
         model = cursor.fetchone()
         
         if not model:
             conn.close()
             return JsonResponse({"error": f"Model version {version_id} not found"}, status=404)
         
-        model_id = model[0]
+        if not model['checkpoint_path']:
+            conn.close()
+            return JsonResponse(
+                {"error": f"Model version {version_id} has no checkpoint configured"}, 
+                status=400
+            )
         
-        # Deactivate all, activate this one
+        model_id = model['id']
+        version_type = version_id.replace('v', '')
+        
+        try:
+            cursor.execute("ALTER TABLE model_versions ADD COLUMN last_activated_at TIMESTAMP")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass  # Column already exists
+        
         cursor.execute("UPDATE model_versions SET is_active = 0")
-        cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (model_id,))
+        cursor.execute(
+            "UPDATE model_versions SET is_active = 1, last_activated_at = CURRENT_TIMESTAMP WHERE id = ?", 
+            (model_id,)
+        )
         conn.commit()
-        conn.close()
         
         # Notify ML service to reload the model
         try:
-            response = requests.post('http://ml:9000/reload', timeout=10)
+            response = requests.post('http://ml:9000/reload', json={"version_type": version_type}, timeout=15)
             response.raise_for_status()
             print(f"ML service reloaded successfully: {response.json()}")
         except requests.exceptions.RequestException as e:
-            print(f"Warning: Failed to notify ML service: {e}")
-            # Don't fail the request - database update succeeded
+            print(f"Error: ML service reload failed: {e}")
+            cursor.execute("UPDATE model_versions SET is_active = 0 WHERE id = ?", (model_id,))
+            cursor.execute("""
+                UPDATE model_versions SET is_active = 1 
+                WHERE id = (
+                    SELECT id FROM model_versions 
+                    WHERE is_active = 0 AND last_activated_at IS NOT NULL
+                    ORDER BY last_activated_at DESC LIMIT 1
+                )
+            """)
+            conn.commit()
+            conn.close()
+            return JsonResponse(
+                {"error": f"Failed to reload ML service: {str(e)}"}, 
+                status=500
+            )
+        
+        conn.close()
         
         return JsonResponse({
             "message": f"Model {version_id} activated",
@@ -526,41 +560,74 @@ def rollback_model_view(request):
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         
+        try:
+            cursor.execute("ALTER TABLE model_versions ADD COLUMN last_activated_at TIMESTAMP")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+        
         # Get the currently active model
-        cursor.execute("SELECT id, version_type, created_at FROM model_versions WHERE is_active = 1 ORDER BY created_at DESC LIMIT 1")
+        cursor.execute("SELECT id, version_type, checkpoint_path FROM model_versions WHERE is_active = 1 LIMIT 1")
         current_active = cursor.fetchone()
         
         if not current_active:
             conn.close()
             return JsonResponse({"error": "No active model found"}, status=400)
         
-        # Get the second-most recent model (previous)
         cursor.execute("""
-            SELECT id, version_type, created_at FROM model_versions 
-            WHERE id != ? 
-            ORDER BY created_at DESC 
+            SELECT id, version_type, checkpoint_path, last_activated_at 
+            FROM model_versions 
+            WHERE is_active = 0 AND last_activated_at IS NOT NULL
+            ORDER BY last_activated_at DESC 
             LIMIT 1
-        """, (current_active['id'],))
+        """)
         previous = cursor.fetchone()
         
         if not previous:
             conn.close()
-            return JsonResponse({"error": "No previous model version available for rollback"}, status=400)
+            return JsonResponse(
+                {"error": "No previous model version available for rollback. At least one model must remain active."}, 
+                status=400
+            )
+        
+        # Validate that the previous model has a checkpoint
+        if not previous['checkpoint_path']:
+            conn.close()
+            return JsonResponse(
+                {"error": f"Previous model v{previous['version_type']} has no checkpoint configured"}, 
+                status=400
+            )
         
         # Deactivate current, activate previous
         cursor.execute("UPDATE model_versions SET is_active = 0 WHERE id = ?", (current_active['id'],))
-        cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (previous['id'],))
+        cursor.execute(
+            "UPDATE model_versions SET is_active = 1, last_activated_at = CURRENT_TIMESTAMP WHERE id = ?", 
+            (previous['id'],)
+        )
         conn.commit()
-        conn.close()
         
         # Notify ML service to reload the model
         try:
-            response = requests.post('http://ml:9000/reload', timeout=10)
+            response = requests.post(
+                'http://ml:9000/reload', 
+                json={"version_type": previous['version_type']}, 
+                timeout=15
+            )
             response.raise_for_status()
             print(f"ML service reloaded successfully: {response.json()}")
         except requests.exceptions.RequestException as e:
-            print(f"Warning: Failed to notify ML service: {e}")
-            # Don't fail the request - database update succeeded
+            # Rollback database changes if ML service fails
+            print(f"Error: ML service reload failed: {e}")
+            cursor.execute("UPDATE model_versions SET is_active = 0 WHERE id = ?", (previous['id'],))
+            cursor.execute("UPDATE model_versions SET is_active = 1 WHERE id = ?", (current_active['id'],))
+            conn.commit()
+            conn.close()
+            return JsonResponse(
+                {"error": f"Failed to reload ML service: {str(e)}"}, 
+                status=500
+            )
+        
+        conn.close()
         
         return JsonResponse({
             "message": f"Rolled back from v{current_active['version_type']} to v{previous['version_type']}",
@@ -569,3 +636,51 @@ def rollback_model_view(request):
         }, status=200)
     except Exception as e:
         return JsonResponse({"error": f"Failed to rollback: {str(e)}"}, status=500)
+
+@csrf_exempt
+def model_performance_view(request):
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        db_path = get_ml_db_path()
+        conn = sqlite3.connect(str(db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT mp.version_type, mp.accuracy, mp.precision, mp.recall, 
+                   mp.f1_score, mp.test_size, mp.evaluated_at,
+                   mv.is_active
+            FROM model_performance mp
+            JOIN model_versions mv ON mp.version_type = mv.version_type
+            ORDER BY mv.created_at DESC
+        """)
+        
+        rows = cursor.fetchall()
+        conn.close()
+
+        data = [
+            {
+                "versionId": f"v{row['version_type']}",
+                "accuracy": round(row['accuracy'], 4) if row['accuracy'] else None,
+                "precision": round(row['precision'], 4) if row['precision'] else None,
+                "recall": round(row['recall'], 4) if row['recall'] else None,
+                "f1Score": round(row['f1_score'], 4) if row['f1_score'] else None,
+                "testSize": row['test_size'],
+                "evaluatedAt": row['evaluated_at'],
+                "isActive": bool(row['is_active'])
+            }
+            for row in rows
+        ]
+        
+        return JsonResponse(data, safe=False, status=200)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to fetch performance metrics: {str(e)}"}, status=500)

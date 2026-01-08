@@ -52,3 +52,17 @@ export const rollbackModel = async (userId: string): Promise<{ message: string; 
   return response.json();
 };
 
+export const getModelPerformance = async (userId: string): Promise<import("@/types").ModelPerformance[]> => {
+  const response = await fetch(`/api/admin/models/performance/?userId=${encodeURIComponent(userId)}`, {
+    method: "GET",
+    headers: { "Content-Type": "application/json" },
+  });
+
+  if (!response.ok) {
+    const errorData = (await response.json()) as ApiError;
+    throw new Error(errorData.error || `Failed to load performance metrics (${response.status})`);
+  }
+
+  return response.json();
+};
+

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getAdminModels, activateModel, rollbackModel } from "@/api/admin";
-import type { ModelVersion } from "@/types";
+import { getAdminModels, activateModel, rollbackModel, getModelPerformance } from "@/api/admin";
+import type { ModelVersion, ModelPerformance } from "@/types";
 
 /**
  * Hook to retrieve model registry entries for the current admin user.
@@ -47,5 +47,20 @@ export const useRollbackModel = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-models", userId] });
     },
+  });
+};
+
+export const useModelPerformance = () => {
+  const userId = localStorage.getItem("userId");
+
+  return useQuery<ModelPerformance[], Error>({
+    queryKey: ["model-performance", userId],
+    queryFn: async () => {
+      if (!userId || userId.length !== 16) {
+        throw new Error("User ID not found or invalid. Please log in first.");
+      }
+      return getModelPerformance(userId);
+    },
+    enabled: !!userId,
   });
 };
