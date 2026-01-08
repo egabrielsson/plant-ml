@@ -29,6 +29,18 @@ species_map = model_service.load_species_mapping()
 index_to_id = model_service.load_index_to_species_id()
 print("Model loaded — FastAPI ready")
 
+# Pre-cache all model checkpoints to avoid GCS download delays during switching
+print("Pre-caching model checkpoints...")
+try:
+    for version in ["original", "accepted", "experimental"]:
+        try:
+            checkpoint_path = model_service.get_checkpoint_path(version_type=version)
+            print(f"  ✓ {version}: {checkpoint_path.name}")
+        except FileNotFoundError:
+            print(f"  ✗ {version}: not found (will be downloaded on demand)")
+except Exception as e:
+    print(f"Warning: Pre-caching failed: {e}")
+
 # Check Ollama model availability (non-blocking, will retry on first request)
 print("Checking Ollama availability...")
 ollama_ready = ensure_model_available()
@@ -80,27 +92,49 @@ async def predict(file: UploadFile = File(...)):
 
 
 @app.post("/reload")
-def reload_model():
-    """
-    Reload the model from database (after activate/rollback).
-    Clears cache and reloads model, species mapping, and index.
+async def reload_model(request: dict = None):
+    """Reload the model from database (after activate/rollback).
+    Accepts optional version_type in request body for smart cache invalidation.
     """
     global model, species_map, index_to_id
     
     try:
-        print("[ML API] Reloading model from database...")
-        model_service.clear_cache()
-        model = model_service.load_model()
+        # Extract version_type from request if provided
+        version_type = None
+        if request and isinstance(request, dict):
+            version_type = request.get("version_type")
+        
+        print(f"[ML API] Reloading model (version: {version_type})...")
+        
+        # Smart cache clearing - only clears if version changed
+        cache_cleared = model_service.clear_cache(version_type=version_type)
+        
+        if not cache_cleared:
+            print("[ML API] Same version already loaded, no reload needed")
+            return {
+                "status": "success",
+                "message": "Model already loaded (no change)",
+                "species_count": len(species_map),
+                "cache_cleared": False
+            }
+        
+        # Load model with version_type if specified
+        model = model_service.load_model(version_type=version_type)
         species_map = model_service.load_species_mapping()
         index_to_id = model_service.load_index_to_species_id()
+        
         print(f"[ML API] Reload complete - {len(species_map)} species loaded")
         
         return {
             "status": "success",
             "message": "Model reloaded successfully",
-            "species_count": len(species_map)
+            "species_count": len(species_map),
+            "version": version_type,
+            "cache_cleared": True
         }
     except Exception as e:
         print(f"[ML API] Reload failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Model reload failed: {str(e)}")
 

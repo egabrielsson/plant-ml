@@ -345,6 +345,69 @@ def get_all_performance_metrics() -> Dict[str, Dict[str, Any]]:
         return result
 
 
+def update_activation_timestamp(version_type: str) -> bool:
+    """Update the last_activated_at timestamp for a model version."""
+    with get_connection() as conn:
+        # Ensure the column exists first
+        try:
+            conn.execute('''
+                ALTER TABLE model_versions 
+                ADD COLUMN last_activated_at TIMESTAMP
+            ''')
+            conn.commit()
+        except sqlite3.OperationalError:
+            # Column already exists, which is fine
+            pass
+        
+        cursor = conn.execute('''
+            UPDATE model_versions 
+            SET last_activated_at = CURRENT_TIMESTAMP
+            WHERE version_type = ?
+        ''', (version_type,))
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def get_previous_active_model() -> Optional[Dict[str, Any]]:
+    """Get the previously activated model based on last_activated_at timestamp."""
+    with get_connection() as conn:
+        # Ensure the column exists
+        try:
+            conn.execute('''
+                ALTER TABLE model_versions 
+                ADD COLUMN last_activated_at TIMESTAMP
+            ''')
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+        
+        cursor = conn.execute('''
+            SELECT id, version_type, checkpoint_path, last_activated_at
+            FROM model_versions
+            WHERE is_active = 0 AND last_activated_at IS NOT NULL
+            ORDER BY last_activated_at DESC
+            LIMIT 1
+        ''')
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+
+def checkpoint_exists_in_db(version_type: str) -> Tuple[bool, Optional[str]]:
+    """Check if a model version has a valid checkpoint_path set.
+    Returns (has_path, checkpoint_path)
+    """
+    with get_connection() as conn:
+        cursor = conn.execute('''
+            SELECT checkpoint_path 
+            FROM model_versions 
+            WHERE version_type = ?
+        ''', (version_type,))
+        row = cursor.fetchone()
+        if row and row['checkpoint_path']:
+            return (True, row['checkpoint_path'])
+        return (False, None)
+
+
 if __name__ == "__main__":
     print("Database Helper Module")
     print("=" * 50)

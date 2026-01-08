@@ -34,13 +34,28 @@ class ModelService:
         self._species_map_cache: Optional[Dict[str, str]] = None
         self._prototypes_cache: Optional[Tuple[dict, dict]] = None
         self._model_cache: Optional[torch.nn.Module] = None
+        self._current_version: Optional[str] = None  # Track currently loaded version
     
-    def clear_cache(self) -> None:
-        """Clear all caches."""
-        self._checkpoint_cache = None
-        self._species_map_cache = None
-        self._prototypes_cache = None
-        self._model_cache = None
+    def clear_cache(self, force: bool = False, version_type: Optional[str] = None) -> bool:
+        """Clear caches only if version changed or force=True.
+        Returns True if caches were cleared.
+        """
+        if version_type is not None and not force:
+            if self._current_version == version_type:
+                print(f"[ModelService] Same version ({version_type}), skipping cache clear")
+                return False
+        
+        if force or version_type != self._current_version:
+            print(f"[ModelService] Clearing cache (version: {version_type}, current: {self._current_version})")
+            self._checkpoint_cache = None
+            self._species_map_cache = None
+            self._prototypes_cache = None
+            self._model_cache = None
+            if version_type:
+                self._current_version = version_type
+            return True
+        
+        return False
     
     def get_checkpoint_path(self, use_experimental: bool = True, version_type: Optional[str] = None) -> Path:
         """
@@ -113,19 +128,21 @@ class ModelService:
         return self._checkpoint_cache
     
     def load_model(self, version_type: Optional[str] = None) -> torch.nn.Module:
-        """
-        Load the ResNet50 model with trained weights.
-        """
-        # Clear model cache if version_type is specified
+        """Load the ResNet50 model with trained weights."""
         if version_type is not None:
-            self._model_cache = None
+            if self._current_version != version_type:
+                print(f"[ModelService] Version changed from {self._current_version} to {version_type}")
+                self._model_cache = None
+                self._checkpoint_cache = None
         
         if self._model_cache is not None:
+            print(f"[ModelService] Using cached model (version: {self._current_version})")
             return self._model_cache
         
         ckpt = self.load_checkpoint(version_type=version_type)
         num_old = ckpt.get("num_old_classes", 1081)
         
+        print(f"[ModelService] Loading model with {num_old} classes...")
         model = models.resnet50(weights=None)
         model.fc = torch.nn.Linear(2048, num_old)
         
@@ -135,6 +152,10 @@ class ModelService:
         model.eval()
         
         self._model_cache = model
+        if version_type:
+            self._current_version = version_type
+        
+        print(f"[ModelService] Model loaded successfully (version: {self._current_version})")
         return model
     
     def load_species_mapping(self) -> Dict[str, str]:
