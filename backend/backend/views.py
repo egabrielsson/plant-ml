@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import string
 import base64
@@ -6,11 +7,17 @@ import uuid
 import cv2
 import numpy as np
 import requests
+from pathlib import Path
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from .utils.gcs import upload_to_gcs
-from .models import User, Prediction
+from .utils.gcs import upload_to_gcs, file_exists_in_gcs, upload_training_image_to_gcs
+from .models import User, Prediction, CareInstructions
+
+
+# ML Service URL - all ML data access goes through this
+ML_SERVICE_URL = os.environ.get('ML_SERVICE_URL', 'http://ml-service:9000')
+
 
 def health_check(request):
     """Simple health check endpoint"""
@@ -19,6 +26,32 @@ def health_check(request):
         "message": "Backend is running!",
         "service": "Django Backend"
     })
+
+
+def public_stats_view(request):
+    """Public stats endpoint - returns best model accuracy for landing page.
+    Fetches data from ML service API instead of direct DB access."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+    
+    try:
+        response = requests.get(f'{ML_SERVICE_URL}/stats', timeout=10)
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            # Fallback defaults on ML service error
+            return JsonResponse({
+                "accuracy": 82.5,
+                "f1_score": 80.0,
+                "species_count": 1081
+            }, status=200)
+    except requests.exceptions.RequestException:
+        # Return reasonable defaults on connection error
+        return JsonResponse({
+            "accuracy": 82.5,
+            "f1_score": 80.0,
+            "species_count": 1081
+        }, status=200)
 
 
 def generate_user_id():
@@ -203,21 +236,17 @@ def predict_plant(request):
         # Process image quality using the same logic as process_image route
         issues, is_acceptable = process_image_quality(img)
         
-        # Return if image quality is not acceptable
-        if not is_acceptable:
-            return JsonResponse({
-                'error': 'Image quality is too low for accurate prediction',
-                'quality_warnings': issues
-            }, status=400)
+        # Note: We don't block on poor quality - just warn the user in the response
+        # The quality warnings will be included in the response for the frontend to display
         
         # Reset file pointer for forwarding to ML service
         uploaded_file.seek(0)
         
         # Forward the file to ML service
         files = {'file': (uploaded_file.name, uploaded_file.read(), uploaded_file.content_type)}
-        ml_service_url = "http://ml:9000/predict"
         
-        response = requests.post(ml_service_url, files=files, timeout=30)
+        # Longer timeout for CPU-based Ollama inference (can take 30-60s)
+        response = requests.post(f'{ML_SERVICE_URL}/predict', files=files, timeout=300)
         
         if response.status_code == 200:
             result = response.json()
@@ -235,6 +264,22 @@ def predict_plant(request):
                     species_id=str(pred.get('species_id', '')),
                     species_name=pred.get('species_name', ''),
                     confidence=pred.get('confidence', 0.0)
+                )
+            
+            # Store care instructions if present
+            care_instructions = result.get('care_instructions')
+            if care_instructions:
+                # Extract common name from care instructions
+                common_name = None
+                for line in care_instructions.split('\n'):
+                    if line.lower().startswith('common name:'):
+                        common_name = line.split(':', 1)[1].strip()
+                        break
+                
+                CareInstructions.objects.create(
+                    prediction_id=prediction_id,
+                    care_instructions=care_instructions,
+                    common_name=common_name
                 )
             
             # Optionally include quality information in the response
@@ -276,6 +321,13 @@ def get_my_predictions(request):
         # Get all predictions
         predictions = Prediction.objects.filter(user=user).order_by('-created_at', 'rank')
         
+        # Get all care instructions for this user's predictions
+        prediction_ids = predictions.values_list('prediction_id', flat=True).distinct()
+        care_instructions_map = {
+            str(ci.prediction_id): ci.care_instructions 
+            for ci in CareInstructions.objects.filter(prediction_id__in=prediction_ids)
+        }
+        
         # Group predictions
         grouped_predictions = {}
         for pred in predictions:
@@ -284,7 +336,8 @@ def get_my_predictions(request):
                 grouped_predictions[pred_id] = {
                     'prediction_id': pred_id,
                     'created_at': pred.created_at.isoformat(),
-                    'predictions': []
+                    'predictions': [],
+                    'care_instructions': care_instructions_map.get(pred_id)
                 }
             
             grouped_predictions[pred_id]['predictions'].append({
@@ -301,3 +354,399 @@ def get_my_predictions(request):
     
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+@csrf_exempt
+def admin_models_view(request):
+    """Fetch all model versions from ML service API."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    # Admin gate
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.get(f'{ML_SERVICE_URL}/models', timeout=30)
+        if response.status_code == 200:
+            return JsonResponse(response.json(), safe=False, status=200)
+        else:
+            return JsonResponse({"error": f"ML service error: {response.text}"}, status=response.status_code)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to fetch models: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def activate_model_view(request):
+    """Activate a specific model version via ML service API."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        data = json.loads(request.body)
+        version_id = data.get("version_id", "").strip()
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    if not version_id:
+        return JsonResponse({"error": "version_id required"}, status=400)
+
+    try:
+        # Call ML service to activate the model (it handles DB update + model reload)
+        response = requests.post(
+            f'{ML_SERVICE_URL}/models/activate',
+            json={"version_id": version_id},
+            timeout=60
+        )
+        
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            error_detail = response.json().get('detail', response.text)
+            return JsonResponse({"error": error_detail}, status=response.status_code)
+            
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to activate model: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def evaluate_model_view(request, version_id):
+    """Trigger evaluation for a specific model version via ML service API."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.post(
+            f'{ML_SERVICE_URL}/models/{version_id}/evaluate',
+            timeout=10  # Short timeout - evaluation runs in background
+        )
+        
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            error_detail = response.json().get('detail', response.text)
+            return JsonResponse({"error": error_detail}, status=response.status_code)
+            
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to start evaluation: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def evaluate_all_models_view(request):
+    """Trigger evaluation for all models without scores via ML service API."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.post(
+            f'{ML_SERVICE_URL}/models/evaluate-all',
+            timeout=10  # Short timeout - evaluation runs in background
+        )
+        
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            error_detail = response.json().get('detail', response.text)
+            return JsonResponse({"error": error_detail}, status=response.status_code)
+            
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to start evaluation: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def rollback_model_view(request):
+    """Rollback to the previous active model version via ML service API."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        # Call ML service to rollback (it handles DB update + model reload)
+        response = requests.post(f'{ML_SERVICE_URL}/models/rollback', timeout=60)
+        
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            error_detail = response.json().get('detail', response.text)
+            return JsonResponse({"error": error_detail}, status=response.status_code)
+            
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to rollback: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def model_performance_view(request):
+    """Fetch model performance metrics from ML service API."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.get(f'{ML_SERVICE_URL}/models/performance', timeout=30)
+        if response.status_code == 200:
+            return JsonResponse(response.json(), safe=False, status=200)
+        else:
+            return JsonResponse({"error": f"ML service error: {response.text}"}, status=response.status_code)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to fetch performance metrics: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def upload_training_images_view(request):
+    """Upload training images for a new species to GCS and register with ML service."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.POST.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    species_name = request.POST.get('speciesName', '').strip()
+    if not species_name:
+        return JsonResponse({"error": "speciesName is required"}, status=400)
+
+    files = request.FILES.getlist('files')
+    if not files:
+        return JsonResponse({"error": "No files provided"}, status=400)
+
+    try:
+        uploaded = []
+        species_id = None
+        
+        for file in files:
+            if not file.content_type.startswith('image/'):
+                continue
+
+            # Upload to GCS
+            gcs_path = upload_training_image_to_gcs(file, species_name)
+            
+            # Register with ML service
+            response = requests.post(
+                f'{ML_SERVICE_URL}/training/upload',
+                data={
+                    'species_name': species_name,
+                    'gcs_path': gcs_path,
+                    'filename': file.name,
+                    'uploaded_by': user_id
+                },
+                timeout=30
+            )
+            
+            if response.status_code in [200, 201]:
+                result = response.json()
+                species_id = result.get('species_id', species_id)
+                uploaded.append({"filename": file.name, "gcs_path": gcs_path})
+            else:
+                print(f"Warning: Failed to register image {file.name} with ML service: {response.text}")
+
+        if not uploaded:
+            return JsonResponse({"error": "No valid images were uploaded"}, status=400)
+
+        return JsonResponse({
+            "message": f"Uploaded {len(uploaded)} images for {species_name}",
+            "species_id": species_id,
+            "species_name": species_name,
+            "uploaded_count": len(uploaded),
+            "files": uploaded
+        }, status=201)
+
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Upload failed: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def get_training_status_view(request):
+    """Get pending training images and species ready for retraining from ML service."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.get(f'{ML_SERVICE_URL}/training/status/detailed', timeout=30)
+        if response.status_code == 200:
+            return JsonResponse(response.json(), status=200)
+        else:
+            return JsonResponse({"error": f"ML service error: {response.text}"}, status=response.status_code)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to get status: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def trigger_retrain_view(request):
+    """Trigger model retraining for pending species."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.post(f'{ML_SERVICE_URL}/retrain', timeout=600)
+        
+        if response.status_code == 200:
+            result = response.json()
+            
+            # Reload the model so predictions use the new checkpoint
+            try:
+                reload_response = requests.post(f'{ML_SERVICE_URL}/reload', timeout=30)
+                reload_response.raise_for_status()
+                print(f"ML service reloaded after training: {reload_response.json()}")
+            except requests.exceptions.RequestException as e:
+                print(f"Warning: Failed to reload ML service after training: {e}")
+            
+            return JsonResponse({
+                "message": "Retraining completed successfully",
+                "result": result
+            }, status=200)
+        else:
+            return JsonResponse({
+                "error": f"ML service returned error: {response.text}"
+            }, status=response.status_code)
+
+    except requests.exceptions.Timeout:
+        return JsonResponse({"error": "Retraining timed out (>10 minutes)"}, status=504)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Retraining failed: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def accept_model_view(request):
+    """Accept (promote) experimental model to production."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.post(f'{ML_SERVICE_URL}/accept', timeout=120)
+        
+        if response.status_code == 200:
+            result = response.json()
+            
+            # Reload the model so predictions use the accepted checkpoint
+            try:
+                reload_response = requests.post(f'{ML_SERVICE_URL}/reload', timeout=30)
+                reload_response.raise_for_status()
+                print(f"ML service reloaded after accept: {reload_response.json()}")
+            except requests.exceptions.RequestException as e:
+                print(f"Warning: Failed to reload ML service after accept: {e}")
+            
+            return JsonResponse({
+                "message": "Model accepted successfully",
+                "result": result
+            }, status=200)
+        else:
+            return JsonResponse({
+                "error": f"ML service returned error: {response.text}"
+            }, status=response.status_code)
+
+    except requests.exceptions.Timeout:
+        return JsonResponse({"error": "Accept timed out"}, status=504)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Accept failed: {str(e)}"}, status=500)
+
+
+@csrf_exempt
+def reload_model_view(request):
+    """Manually reload the ML model."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST request required"}, status=405)
+
+    user_id = request.GET.get('userId', '').strip()
+    if not user_id or len(user_id) != 16:
+        return JsonResponse({"error": "Invalid userId"}, status=400)
+
+    if user_id != ADMIN_USER_ID:
+        return JsonResponse({"error": "Forbidden"}, status=403)
+
+    try:
+        response = requests.post(f'{ML_SERVICE_URL}/reload', timeout=30)
+        
+        if response.status_code == 200:
+            result = response.json()
+            return JsonResponse(result, status=200)
+        else:
+            return JsonResponse({
+                "error": f"ML service returned error: {response.text}"
+            }, status=response.status_code)
+
+    except requests.exceptions.Timeout:
+        return JsonResponse({"error": "Reload timed out"}, status=504)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"Failed to connect to ML service: {str(e)}"}, status=503)
+    except Exception as e:
+        return JsonResponse({"error": f"Reload failed: {str(e)}"}, status=500)

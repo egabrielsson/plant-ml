@@ -1,10 +1,20 @@
-# test model predictions on sample images
+# Test model predictions on sample images
+# Usage: python -m ml.scripts.try_model [--original|--accepted|--experimental]
+
 import argparse
+import sys
 from pathlib import Path
 from collections import defaultdict
-from model_loader import predict_species, clear_cache, MODELS_DIR
 
-SAMPLES_DIR = Path("data/samples")
+# Add parent directory to path for imports
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from services import ModelService, PredictionService
+import db
+import utils.gcs as gcs_module
+
+# Samples directory relative to project root
+SAMPLES_DIR = Path(__file__).parent.parent.parent / "data" / "samples"
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
@@ -36,15 +46,18 @@ def merge_duplicate_predictions(predictions, top_k=5):
     return result[:top_k]
 
 
-def test_single_image(image_path, model, species_map, index_to_id, prototypes, thresholds):
-    predictions = predict_species(str(image_path), model, species_map, index_to_id, top_k=20, prototypes=prototypes, thresholds=thresholds)
+def test_single_image(image_path, prediction_service):
+    """Test a single image using prediction service."""
+    results = prediction_service.predict(str(image_path), top_k=20)
+    # Convert PredictionResult to dict format for compatibility
+    predictions = [r.to_dict() for r in results]
     merged = merge_duplicate_predictions(predictions, top_k=3)
     
     top = merged[0] if merged else None
     return top
 
 
-def test_all_samples(model, species_map, index_to_id, prototypes, thresholds):
+def test_all_samples(prediction_service):
     if not SAMPLES_DIR.exists():
         print(f"Samples directory not found: {SAMPLES_DIR}")
         return
@@ -60,7 +73,7 @@ def test_all_samples(model, species_map, index_to_id, prototypes, thresholds):
     print("=" * 70, flush=True)
     
     for img_path in sorted(images):
-        top = test_single_image(img_path, model, species_map, index_to_id, prototypes, thresholds)
+        top = test_single_image(img_path, prediction_service)
         if top:
             print(f"{img_path.name}", flush=True)
             print(f"  → {top['species_name']}: {top['confidence']:.1%}", flush=True)
@@ -72,58 +85,44 @@ def test_all_samples(model, species_map, index_to_id, prototypes, thresholds):
     print("=" * 70, flush=True)
 
 
-def load_specific_model(checkpoint_path):
-    import torch
-    from torchvision import models
-    
-    ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    num_old = ckpt.get("num_old_classes", 1081)
-    
-    model = models.resnet50(weights=None)
-    model.fc = torch.nn.Linear(2048, num_old)
-    model.load_state_dict(ckpt.get("model", ckpt), strict=False)
-    model.eval()
-    
-    return model, ckpt
-
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Test model predictions")
+    parser = argparse.ArgumentParser(description="Test model predictions on sample images")
     parser.add_argument("--accepted", action="store_true", help="Test accepted model")
     parser.add_argument("--original", action="store_true", help="Test original model")
     parser.add_argument("--experimental", action="store_true", help="Test experimental model (default)")
     args = parser.parse_args()
     
-    # Select checkpoint
+    # Select checkpoint version
     if args.original:
-        checkpoint = MODELS_DIR / "resnet50_original.tar"
+        version_type = "original"
         print("Testing ORIGINAL model")
     elif args.accepted:
-        checkpoint = MODELS_DIR / "resnet50_accepted.tar"
+        version_type = "accepted"
         print("Testing ACCEPTED model")
     else:
-        checkpoint = MODELS_DIR / "resnet50_experimental.tar"
+        version_type = "experimental"
         print("Testing EXPERIMENTAL model")
     
-    if not checkpoint.exists():
-        print(f"Error: {checkpoint} not found!")
-        exit(1)
+    # Initialize services
+    ML_DIR = Path(__file__).resolve().parent.parent
+    model_service = ModelService(
+        db_module=db,
+        gcs_module=gcs_module,
+        cache_dir=gcs_module.CACHE_DIR,
+        ml_dir=ML_DIR,
+    )
+    prediction_service = PredictionService(model_service)
     
-    clear_cache()  # Clear cache to get fresh checkpoint
-    model, ckpt = load_specific_model(checkpoint)
+    # Clear cache to get fresh checkpoint
+    model_service.clear_cache()
     
-    # Load species info from checkpoint
-    species_map = ckpt.get("species_map", {})
-    if not species_map:
-        species_map = load_species_mapping()
-    
-    index_to_id = ckpt.get("species_ids", [])
-    if not index_to_id:
-        index_to_id = load_index_to_species_id()
+    # Load model and data (services handle checkpoint loading)
+    # Pass version_type to load specific version
+    model = model_service.load_model(version_type=version_type)
+    species_map = model_service.load_species_mapping()
+    prototypes, thresholds = model_service.load_prototypes()
     
     # Show prototype info
-    prototypes = ckpt.get("prototypes", {})
-    thresholds = ckpt.get("prototype_thresholds", {})
     print(f"Prototype species: {len(prototypes)}")
     for sid in prototypes:
         thresh = thresholds.get(sid, "N/A")
@@ -131,4 +130,5 @@ if __name__ == "__main__":
     print()
 
     # Run on all samples
-    test_all_samples(model, species_map, index_to_id, prototypes, thresholds)
+    test_all_samples(prediction_service)
+

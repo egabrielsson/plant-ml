@@ -5,3 +5,7 @@ pillow
 fastapi
 uvicorn
 python-multipart
+requests
+google-cloud-storage==3.6.0
+scikit-learn
+pytest>=7.0.0
