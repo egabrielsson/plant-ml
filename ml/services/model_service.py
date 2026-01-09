@@ -36,26 +36,21 @@ class ModelService:
         self._model_cache: Optional[torch.nn.Module] = None
         self._current_version: Optional[str] = None  # Track currently loaded version
     
-    def clear_cache(self, force: bool = False, version_type: Optional[str] = None) -> bool:
-        """Clear caches only if version changed or force=True.
-        Returns True if caches were cleared.
-        """
-        if version_type is not None and not force:
-            if self._current_version == version_type:
-                print(f"[ModelService] Same version ({version_type}), skipping cache clear")
-                return False
+    def clear_cache(self, clear_files: bool = False) -> None:
+        """Clear all in-memory caches. Optionally clear local cached files too."""
+        self._checkpoint_cache = None
+        self._species_map_cache = None
+        self._prototypes_cache = None
+        self._model_cache = None
         
-        if force or version_type != self._current_version:
-            print(f"[ModelService] Clearing cache (version: {version_type}, current: {self._current_version})")
-            self._checkpoint_cache = None
-            self._species_map_cache = None
-            self._prototypes_cache = None
-            self._model_cache = None
-            if version_type:
-                self._current_version = version_type
-            return True
-        
-        return False
+        if clear_files:
+            # Remove cached checkpoint files to force re-download from GCS
+            for ckpt_file in self.cache_dir.glob("*.tar"):
+                try:
+                    ckpt_file.unlink()
+                    print(f"[ModelService] Cleared cached file: {ckpt_file.name}")
+                except Exception as e:
+                    print(f"[ModelService] Warning: Could not delete {ckpt_file}: {e}")
     
     def get_checkpoint_path(self, use_experimental: bool = True, version_type: Optional[str] = None) -> Path:
         """
@@ -69,21 +64,13 @@ class ModelService:
             if gcs_blob_path:
                 candidates.append(gcs_blob_path)
         else:
-            # Check active checkpoint first (like model_loader does)
+            # Check active checkpoint first
             active = self.db.get_active_checkpoint_path()
             if active:
                 candidates.append(active)
             
-            # Fallbacks by version type
-            versions_to_try = []
-            if use_experimental:
-                versions_to_try.append("experimental")
-            versions_to_try.extend(["accepted", "original"])
-            
-            for vt in versions_to_try:
-                cp = self.db.get_model_checkpoint_path(vt)
-                if cp:
-                    candidates.append(cp)
+            # Always include the default original model as fallback
+            candidates.append("models/resnet50_original.tar")
         
         last_error = None
         for gcs_blob_path in candidates:
@@ -158,6 +145,63 @@ class ModelService:
         print(f"[ModelService] Model loaded successfully (version: {self._current_version})")
         return model
     
+    def load_model_by_version(self, version_number: int) -> torch.nn.Module:
+        """
+        Load model by numeric version number.
+        
+        Args:
+            version_number: The version number (1, 2, 3, etc.)
+            
+        Returns:
+            Loaded model ready for inference
+        """
+        version_info = self.db.get_version_by_number(version_number)
+        if not version_info:
+            raise ValueError(f"Version {version_number} not found")
+        
+        checkpoint_path = version_info.get("checkpoint_path")
+        if not checkpoint_path:
+            raise ValueError(f"Version {version_number} has no checkpoint")
+        
+        version_key = f"v{version_number}"
+        
+        # Check if already loaded
+        if self._current_version == version_key and self._model_cache is not None:
+            print(f"[ModelService] Using cached model (version: {version_key})")
+            return self._model_cache
+        
+        # Clear caches for new version
+        self._model_cache = None
+        self._checkpoint_cache = None
+        
+        # Load checkpoint from GCS
+        local_path = self.cache_dir / Path(checkpoint_path).name
+        if not local_path.exists():
+            if self.gcs.file_exists_in_gcs(checkpoint_path):
+                self.gcs.download_from_gcs(checkpoint_path, local_path)
+            else:
+                raise FileNotFoundError(f"Checkpoint not found in GCS: {checkpoint_path}")
+        
+        # Load checkpoint
+        ckpt = torch.load(local_path, map_location="cpu", weights_only=False)
+        self._checkpoint_cache = ckpt
+        
+        num_old = ckpt.get("num_old_classes", 1081)
+        print(f"[ModelService] Loading model v{version_number} with {num_old} classes...")
+        
+        model = models.resnet50(weights=None)
+        model.fc = torch.nn.Linear(2048, num_old)
+        
+        state = ckpt.get("model") or ckpt.get("model_state_dict") or ckpt
+        model.load_state_dict(state, strict=False)
+        model.eval()
+        
+        self._model_cache = model
+        self._current_version = version_key
+        
+        print(f"[ModelService] Model v{version_number} loaded successfully")
+        return model
+    
     def load_species_mapping(self) -> Dict[str, str]:
         """Load species ID to name mapping from database."""
         if self._species_map_cache is not None:
@@ -177,17 +221,15 @@ class ModelService:
         return self.db.get_species_ids(original_only=True)
     
     def load_prototypes(self) -> Tuple[Dict[str, torch.Tensor], Dict[str, float]]:
-        """Load prototype vectors and thresholds."""
+        """Load prototype vectors and thresholds from the active checkpoint."""
         if self._prototypes_cache is not None:
             return self._prototypes_cache
         
-        prototypes, thresholds = self.db.get_prototypes()
-        
-        # Fallback: check checkpoint
-        if not prototypes:
-            ckpt = self.load_checkpoint()
-            prototypes = ckpt.get("prototypes", {})
-            thresholds = ckpt.get("prototype_thresholds", {})
+        # Load prototypes from checkpoint (not database)
+        # This ensures original model has no prototypes, experimental has trained ones
+        ckpt = self.load_checkpoint()
+        prototypes = ckpt.get("prototypes", {})
+        thresholds = ckpt.get("prototype_thresholds", {})
         
         self._prototypes_cache = (prototypes, thresholds)
         return self._prototypes_cache

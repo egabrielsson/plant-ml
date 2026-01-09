@@ -5,7 +5,6 @@
 import { useState } from "react";
 import { PlantCard } from "@/components/PlantCard";
 import { CameraCapture } from "@/components/CameraCapture";
-import { QualityWarningCard } from "@/components/QualityWarningCard";
 import { CareInstructionsCard } from "@/components/CareInstructionsCard";
 import { PipelineLoader } from "@/components/PipelineLoader";
 import { useCamera } from "@/hooks/use-camera";
@@ -30,8 +29,8 @@ export const ScanPlantScreen = () => {
   } = usePredictPlant();
 
   const predictions = predictionData?.predictions || [];
-  const qualityWarnings = predictionData?.quality_warnings || [];
   const careInstructions = predictionData?.care_instructions;
+  const qualityWarnings = predictionData?.quality_warnings || [];
 
   const handleSubmit = () => {
     if (!capturedImage) return;
@@ -52,12 +51,6 @@ export const ScanPlantScreen = () => {
       resetPrediction();
     }
   );
-
-  const handleRetakePhoto = () => {
-    setCapturedImage(undefined);
-    resetPrediction();
-    startCamera();
-  };
 
   return (
     <>
@@ -94,12 +87,22 @@ export const ScanPlantScreen = () => {
           </div>
         )}
 
-        <QualityWarningCard
-          warnings={qualityWarnings}
-          onRetake={handleRetakePhoto}
-        />
+        {/* Quality warnings - shown as informational, prediction still proceeds */}
+        {qualityWarnings.length > 0 && predictions.length > 0 && (
+          <div className="w-full max-w-4xl mb-4">
+            <div className="p-4 bg-amber-50 border border-amber-300 rounded-lg">
+              <p className="text-amber-800 font-medium mb-2">
+                ⚠️ Image quality note
+              </p>
+              <p className="text-amber-700 text-sm">
+                The image quality may affect prediction accuracy. For best
+                results, use a clear, well-lit photo.
+              </p>
+            </div>
+          </div>
+        )}
 
-        {predictions.length > 0 && qualityWarnings.length === 0 && (
+        {predictions.length > 0 && (
           <div className="w-full max-w-4xl mb-8">
             <h2 className="text-2xl font-bold text-primary mb-4">
               Prediction:

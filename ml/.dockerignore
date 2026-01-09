@@ -1,0 +1,12 @@
+# Database - should be restored from GCS, not bundled
+ml_data.db
+*.db
+
+# Cache directories
+.gcs_cache/
+__pycache__/
+*.pyc
+
+# Local development
+.env
+*.log

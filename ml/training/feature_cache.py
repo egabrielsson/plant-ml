@@ -1,5 +1,5 @@
 """
-Feature cache management.
+Feature cache management - Cloud-based (GCS) with local caching.
 """
 
 import shutil
@@ -19,52 +19,109 @@ from data.serialization import validate_feature_cache_structure
 # Default cache directory (can be overridden)
 DEFAULT_CACHE_DIR = Path(__file__).parent
 
+# GCS paths for feature caches
+GCS_FEATURE_CACHE_PREFIX = "feature_cache"
+
+
+def get_gcs_module():
+    """Lazy import of GCS module."""
+    from utils import gcs
+    return gcs
+
 
 def get_cache_path(cache_type: str, cache_dir: Optional[Path] = None) -> Path:
     """
-    Get path to cache file for a given type.
+    Get LOCAL path to cache file for a given type.
     
     Args:
-        cache_type: One of 'original', 'accepted', 'experimental'
+        cache_type: Version identifier (e.g., 'v1', 'v2', 'original')
         cache_dir: Optional custom cache directory
         
     Returns:
-        Path to cache file
-        
-    Raises:
-        ValueError if invalid cache_type
+        Path to local cache file
     """
     cache_dir = cache_dir or DEFAULT_CACHE_DIR
     
-    cache_files = {
-        "original": "features_original.pt",
-        "accepted": "features_accepted.pt",
-        "experimental": "features_experimental.pt",
-    }
+    # Support any version type dynamically
+    return cache_dir / f"features_{cache_type}.pt"
+
+
+def get_gcs_cache_path(cache_type: str) -> str:
+    """Get GCS blob path for a feature cache type."""
+    return f"{GCS_FEATURE_CACHE_PREFIX}/features_{cache_type}.pt"
+
+
+def download_feature_cache_from_gcs(cache_type: str, cache_dir: Optional[Path] = None, verbose: bool = True) -> bool:
+    """
+    Download feature cache from GCS if it exists.
     
-    if cache_type not in cache_files:
-        raise ValueError(f"Unknown cache type: {cache_type}. Must be one of {list(cache_files.keys())}")
+    Returns:
+        True if downloaded successfully, False if not found in GCS
+    """
+    try:
+        gcs = get_gcs_module()
+        gcs_path = get_gcs_cache_path(cache_type)
+        local_path = get_cache_path(cache_type, cache_dir)
+        
+        if gcs.file_exists_in_gcs(gcs_path):
+            gcs.download_from_gcs(gcs_path, local_path)
+            if verbose:
+                print(f"  Downloaded feature cache from GCS: {gcs_path}")
+            return True
+        return False
+    except Exception as e:
+        if verbose:
+            print(f"  Warning: Could not download feature cache from GCS: {e}")
+        return False
+
+
+def upload_feature_cache_to_gcs(cache_type: str, cache_dir: Optional[Path] = None, verbose: bool = True) -> bool:
+    """
+    Upload feature cache to GCS.
     
-    return cache_dir / cache_files[cache_type]
+    Returns:
+        True if uploaded successfully
+    """
+    try:
+        gcs = get_gcs_module()
+        local_path = get_cache_path(cache_type, cache_dir)
+        gcs_path = get_gcs_cache_path(cache_type)
+        
+        if local_path.exists():
+            gcs.upload_to_gcs(local_path, gcs_path)
+            if verbose:
+                print(f"  Uploaded feature cache to GCS: {gcs_path}")
+            return True
+        return False
+    except Exception as e:
+        if verbose:
+            print(f"  Warning: Could not upload feature cache to GCS: {e}")
+        return False
 
 
 def load_feature_cache(
     cache_type: str = "accepted",
     cache_dir: Optional[Path] = None,
     verbose: bool = True,
+    use_gcs: bool = True,
 ) -> Dict:
     """
-    Load feature cache from file.
+    Load feature cache from file, downloading from GCS if needed.
     
     Args:
         cache_type: One of 'original', 'accepted', 'experimental'
         cache_dir: Optional custom cache directory
         verbose: Whether to print loading messages
+        use_gcs: Whether to try downloading from GCS if local not found
         
     Returns:
         Dict with 'features' (Tensor or None) and 'species_ids' (list)
     """
     cache_path = get_cache_path(cache_type, cache_dir)
+    
+    # Try to download from GCS if local doesn't exist
+    if not cache_path.exists() and use_gcs:
+        download_feature_cache_from_gcs(cache_type, cache_dir, verbose)
     
     if cache_path.exists():
         cache = torch.load(cache_path, map_location="cpu", weights_only=False)
@@ -88,9 +145,10 @@ def save_feature_cache(
     cache_type: str = "experimental",
     cache_dir: Optional[Path] = None,
     verbose: bool = True,
+    upload_to_gcs: bool = True,
 ) -> Path:
     """
-    Save feature cache to file.
+    Save feature cache to file and optionally upload to GCS.
     
     Args:
         features: Feature tensor (N, 2048)
@@ -98,6 +156,7 @@ def save_feature_cache(
         cache_type: One of 'original', 'accepted', 'experimental'
         cache_dir: Optional custom cache directory
         verbose: Whether to print saving messages
+        upload_to_gcs: Whether to upload to GCS after saving locally
         
     Returns:
         Path to saved cache file
@@ -119,6 +178,10 @@ def save_feature_cache(
     if verbose:
         print(f"  Saved {len(species_ids)} features to {cache_path.name}")
     
+    # Upload to GCS
+    if upload_to_gcs:
+        upload_feature_cache_to_gcs(cache_type, cache_dir, verbose)
+    
     return cache_path
 
 
@@ -127,15 +190,17 @@ def copy_cache(
     to_type: str,
     cache_dir: Optional[Path] = None,
     verbose: bool = True,
+    sync_gcs: bool = True,
 ) -> bool:
     """
-    Copy cache from one type to another.
+    Copy cache from one type to another, with GCS sync.
     
     Args:
         from_type: Source cache type
         to_type: Destination cache type
         cache_dir: Optional custom cache directory
         verbose: Whether to print messages
+        sync_gcs: Whether to sync with GCS
         
     Returns:
         True if copy succeeded, False if source not found
@@ -143,10 +208,19 @@ def copy_cache(
     src = get_cache_path(from_type, cache_dir)
     dst = get_cache_path(to_type, cache_dir)
     
+    # Try to get from GCS if local doesn't exist
+    if not src.exists() and sync_gcs:
+        download_feature_cache_from_gcs(from_type, cache_dir, verbose)
+    
     if src.exists():
         shutil.copy2(src, dst)
         if verbose:
             print(f"  Copied {src.name} → {dst.name}")
+        
+        # Upload destination to GCS
+        if sync_gcs:
+            upload_feature_cache_to_gcs(to_type, cache_dir, verbose)
+        
         return True
     else:
         if verbose:

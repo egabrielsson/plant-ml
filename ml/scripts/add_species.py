@@ -49,7 +49,7 @@ DB_PATH = ML_DIR / "ml_data.db"
 LOCAL_CACHE_DIR = CACHE_DIR
 
 # Constants
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 NUM_NEGATIVE_SAMPLES = 500
 HARD_NEGATIVE_RATIO = 0.5
 
@@ -253,6 +253,28 @@ def main():
     for folder_name, images in new_species:
         print(f"\n  Processing: {folder_name}")
         
+        # Check if this species already has a prototype (skip if already trained)
+        # Use same matching logic as below
+        species_name_normalized = folder_name.replace("_", " ").title()
+        folder_lower = folder_name.lower()
+        species_lower = species_name_normalized.lower()
+        existing_species_id = None
+        
+        for sid, sname in old_species_map.items():
+            sname_lower = sname.lower()
+            if (sname_lower == species_lower or
+                sname_lower == folder_lower or
+                sname_lower.replace(" ", "_") == folder_lower or
+                sname_lower.replace("_", " ") == species_lower or
+                sname == folder_name):
+                if sid in prototypes:
+                    print(f"    SKIPPING: {folder_name} already has prototype (species_id={sid}, name={sname})")
+                    existing_species_id = sid
+                    break
+        
+        if existing_species_id and existing_species_id in prototypes:
+            continue
+        
         # Extract positive features
         print(f"    Extracting positive features ({len(images)} images)...")
         pos_features = extract_features_batch(model, images, device, "Positive")
@@ -283,16 +305,40 @@ def main():
         # Compute discriminative prototype using pure functions
         prototype, threshold, metrics = compute_discriminative_prototype(pos_features, neg_features)
         
-        # new species get IDs after the last existing one
-        max_id = max(int(sid) for sid in old_species_ids)
-        species_id = str(max_id + 1 + len(prototypes) - len(existing_prototypes))
+        # Check if species already exists in database (from upload)
+        # Try multiple matching strategies since naming may be inconsistent
         species_name = folder_name.replace("_", " ").title()
+        existing_db_species = None
+        for sid, sname in old_species_map.items():
+            # Match normalized name, original folder name, or variations
+            sname_lower = sname.lower()
+            folder_lower = folder_name.lower()
+            species_lower = species_name.lower()
+            
+            if (sname_lower == species_lower or  # "Alocasia Mac Test" == "Alocasia Mac Test"
+                sname_lower == folder_lower or   # "alocasia_mac_test" == "alocasia_mac_test"
+                sname_lower.replace(" ", "_") == folder_lower or  # "alocasia mac test" -> "alocasia_mac_test"
+                sname_lower.replace("_", " ") == species_lower or  # "alocasia_mac_test" -> "alocasia mac test"
+                sname == folder_name):           # Exact match
+                existing_db_species = sid
+                print(f"    Found matching species in DB: {sid} ({sname})")
+                break
+        
+        if existing_db_species:
+            species_id = existing_db_species
+            print(f"    Using existing species_id from DB: {species_id}")
+        else:
+            # new species get IDs after the last existing one
+            max_id = max(int(sid) for sid in old_species_ids)
+            species_id = str(max_id + 1 + len(prototypes) - len(existing_prototypes))
+            print(f"    Created new species_id: {species_id}")
         
         # Store in checkpoint data structures
         prototypes[species_id] = prototype
         thresholds[species_id] = threshold
         old_species_map[species_id] = species_name
-        old_species_ids.append(species_id)
+        if species_id not in old_species_ids:
+            old_species_ids.append(species_id)
         
         save_to_sqlite(
             species_id=species_id,

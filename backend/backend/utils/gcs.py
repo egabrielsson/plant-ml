@@ -65,3 +65,23 @@ def file_exists_in_gcs(blob_name: str) -> bool:
         # Be conservative: on any error, do not expose the entry
         print(f"[gcs_utils] ERROR checking blob existence: {type(e).__name__}: {e}")
         return False
+
+
+def upload_training_image_to_gcs(file, species_name: str):
+    """Upload a training image to GCS in the training/new_species folder structure."""
+    client = get_gcs_client()
+    bucket_name = os.environ.get("GCS_BUCKET_NAME")
+    
+    if not bucket_name:
+        raise ValueError("GCS_BUCKET_NAME environment variable not set")
+
+    bucket = client.bucket(bucket_name)
+    
+    # Normalize species name for folder (lowercase, underscores)
+    folder_name = species_name.lower().replace(" ", "_")
+    blob_name = f"training/new_species/{folder_name}/{uuid.uuid4()}_{file.name}"
+    blob = bucket.blob(blob_name)
+
+    blob.upload_from_file(file, content_type=file.content_type)
+
+    return blob_name

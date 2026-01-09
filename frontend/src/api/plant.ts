@@ -60,3 +60,21 @@ export const getMyPredictions = async (
 
   return response.json();
 };
+
+// GET public stats for landing page (no auth required)
+export const getPublicStats = async (): Promise<{
+  accuracy: number;
+  f1_score: number;
+  species_count: number;
+}> => {
+  const response = await fetch("/api/stats/", {
+    method: "GET",
+  });
+
+  if (!response.ok) {
+    // Return defaults on error
+    return { accuracy: 82.5, f1_score: 80.0, species_count: 1081 };
+  }
+
+  return response.json();
+};
