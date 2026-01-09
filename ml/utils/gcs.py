@@ -75,6 +75,31 @@ def get_gcs_path(blob_name: str) -> str:
     return f"gs://{BUCKET_NAME}/{blob_name}"
 
 
+def download_file(blob_name: str, local_path: str) -> str:
+    """
+    Download a file from GCS to a specific local path.
+    
+    Args:
+        blob_name: GCS blob path (e.g., "training/new_species/monstera/image.jpg")
+        local_path: Full local path to save the file to
+        
+    Returns:
+        The local path where file was saved
+    """
+    if not BUCKET_NAME:
+        raise ValueError("GCS_BUCKET_NAME environment variable not set")
+    
+    client = get_gcs_client()
+    bucket = client.bucket(BUCKET_NAME)
+    blob = bucket.blob(blob_name)
+    
+    # Create parent directory if needed
+    Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+    
+    blob.download_to_filename(local_path)
+    return local_path
+
+
 def upload_to_gcs(local_path: Path, blob_name: str) -> str:
     """
     Upload a local file to GCS.
@@ -160,4 +185,68 @@ def upload_checkpoint(local_path: Path, version_type: str, set_checkpoint_path_f
         print(f"  Updated checkpoint_path for {version_type}")
     
     return gcs_path
+
+
+def download_training_images(gcs_paths: list, local_dir: Path, verbose: bool = True) -> list:
+    """
+    Download training images from GCS to local directory.
+    
+    Args:
+        gcs_paths: List of GCS blob paths (e.g., "training/new_species/monstera/img.jpg")
+        local_dir: Local directory to download to
+        verbose: Whether to print progress
+        
+    Returns:
+        List of local file paths
+    """
+    if not BUCKET_NAME:
+        raise ValueError("GCS_BUCKET_NAME environment variable not set")
+    
+    local_dir.mkdir(parents=True, exist_ok=True)
+    client = get_gcs_client()
+    bucket = client.bucket(BUCKET_NAME)
+    
+    local_paths = []
+    for i, gcs_path in enumerate(gcs_paths):
+        if verbose and (i + 1) % 10 == 0:
+            print(f"  Downloading images: {i + 1}/{len(gcs_paths)}")
+        
+        # Preserve filename from GCS path
+        filename = Path(gcs_path).name
+        local_path = local_dir / filename
+        
+        try:
+            blob = bucket.blob(gcs_path)
+            blob.download_to_filename(str(local_path))
+            local_paths.append(local_path)
+        except Exception as e:
+            if verbose:
+                print(f"  Warning: Failed to download {gcs_path}: {e}")
+    
+    if verbose:
+        print(f"  Downloaded {len(local_paths)}/{len(gcs_paths)} images")
+    
+    return local_paths
+
+
+def list_blobs_with_prefix(prefix: str) -> list:
+    """
+    List all blobs in GCS with a given prefix.
+    
+    Args:
+        prefix: GCS path prefix (e.g., "training/new_species/monstera/")
+        
+    Returns:
+        List of blob names
+    """
+    if not BUCKET_NAME:
+        return []
+    
+    try:
+        client = get_gcs_client()
+        bucket = client.bucket(BUCKET_NAME)
+        blobs = bucket.list_blobs(prefix=prefix)
+        return [blob.name for blob in blobs]
+    except Exception:
+        return []
 

@@ -63,20 +63,15 @@ class SpeciesInfo:
 @dataclass
 class ModelCheckpoint:
     """Model checkpoint metadata."""
-    version_type: str  # 'original', 'accepted', 'experimental'
+    version_type: str  # 'v1', 'v2', 'v3', etc.
     checkpoint_path: Optional[str]
     num_fc_classes: Optional[int] = None
     num_prototypes: Optional[int] = None
     total_species: Optional[int] = None
     
-    VALID_VERSION_TYPES = ("original", "accepted", "experimental")
-    
     def __post_init__(self):
-        if self.version_type not in self.VALID_VERSION_TYPES:
-            raise ValueError(
-                f"version_type must be one of {self.VALID_VERSION_TYPES}, "
-                f"got '{self.version_type}'"
-            )
+        if not self.version_type:
+            raise ValueError("version_type cannot be empty")
 
 
 def validate_species_mapping(mapping: Dict[str, str]) -> List[str]:

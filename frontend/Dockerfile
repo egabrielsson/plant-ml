@@ -13,16 +13,22 @@ FROM nginx:alpine
 # Copy built files to nginx
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# Copy nginx config for SPA routing + API proxy
+# Copy nginx config for SPA routing + API proxy with extended timeouts
 RUN echo 'server { \
-    listen 5173; \
+    listen 80; \
     root /usr/share/nginx/html; \
     index index.html; \
+    client_max_body_size 50M; \
     \
     location /api/ { \
         proxy_pass http://backend:8000/; \
         proxy_set_header Host $host; \
         proxy_set_header X-Real-IP $remote_addr; \
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; \
+        proxy_connect_timeout 300s; \
+        proxy_send_timeout 300s; \
+        proxy_read_timeout 300s; \
+        send_timeout 300s; \
     } \
     \
     location / { \
@@ -30,7 +36,7 @@ RUN echo 'server { \
     } \
 }' > /etc/nginx/conf.d/default.conf
 
-EXPOSE 5173
+EXPOSE 80
 
 CMD ["nginx", "-g", "daemon off;"]
 

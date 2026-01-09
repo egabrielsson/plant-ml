@@ -10,10 +10,11 @@ services:
       - ./backend:/app
       - ./ml:/app/ml
       - backend_db:/app/db
+      - ./service-account-key.json:/secrets/service-account-key.json:ro
     environment:
       - DEBUG=${DEBUG:-True}
       - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/service-account-key.json
+      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/service-account-key.json
     restart: unless-stopped
     networks:
       - app-network
@@ -26,7 +27,7 @@ services:
       dockerfile: Dockerfile
     container_name: react-frontend
     ports:
-      - "5173:5173"
+      - "5173:80"
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -52,7 +53,7 @@ services:
     environment:
       - MODEL_PATH=/app/models
       - GCS_BUCKET_NAME=${GCS_BUCKET_NAME:-plantcare-images}
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/service-account-key.json
+      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/service-account-key.json
     depends_on:
       - backend
       - ollama

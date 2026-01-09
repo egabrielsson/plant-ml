@@ -2,83 +2,136 @@
  * LandingScreen Component
  * The main landing page for the application.
  */
-import React from 'react';
-import { Shield, LayoutDashboard, Leaf } from 'lucide-react';
-import { useNavigate } from '@tanstack/react-router';
-import { useAdminModels } from '@/hooks/use-admin-models';
+import React, { useEffect, useState } from "react";
+import { Camera, Database, Leaf } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { getPublicStats } from "@/api/plant";
 
 export const LandingScreen: React.FC = () => {
   const navigate = useNavigate();
-  const userId = localStorage.getItem('userId');
+  const userId = localStorage.getItem("userId");
   const isLoggedIn = !!(userId && userId.length === 16);
-  const { data: models } = useAdminModels();
-  const bestModel = models ? models.reduce((best, model) => model.accuracy > best.accuracy ? model : best, models[0]) : null;
-  const bestAccuracy = bestModel ? (bestModel.accuracy).toFixed(2) + '%' : 'N/A';
+
+  const [stats, setStats] = useState({ accuracy: 0, species_count: 0 });
+
+  useEffect(() => {
+    getPublicStats().then((data) => {
+      setStats({ accuracy: data.accuracy, species_count: data.species_count });
+    });
+  }, []);
 
   return (
-    <div className="relative animate-in fade-in duration-700">
+    <div className="animate-in fade-in duration-500">
       {/* Hero Section */}
-      <div className="max-w-7xl mx-auto px-6 py-12 md:py-24 flex flex-col md:flex-row items-center gap-12">
-        <div className="md:w-1/2 space-y-8">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold uppercase tracking-wider shadow-sm">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              System Operational
-          </div>
-          <h1 className="text-5xl md:text-7xl font-extrabold text-slate-900 tracking-tight leading-[1.1]">
-            Botany meets <br/>
-            <span className="text-transparent bg-clip-text bg-linear-to-r from-emerald-600 to-teal-500">Deep Learning.</span>
+      <div className="max-w-6xl mx-auto px-6 py-16 md:py-28">
+        <div className="text-center max-w-3xl mx-auto">
+          <h1 className="text-4xl md:text-6xl font-bold text-slate-900 tracking-tight leading-tight mb-6">
+            Identify plants from photos
           </h1>
-          <p className="text-lg text-slate-600 leading-relaxed max-w-lg">
-            Instant, research-grade plant identification powered by our custom ResNet50 neural network. 
-            Designed for botanists, powered by data.
+          <p className="text-lg md:text-xl text-slate-600 mb-10 max-w-2xl mx-auto">
+            Upload a photo of any plant and get instant species identification.
+            Built on the PlantNet-300K dataset with over 1,000 species.
           </p>
-          <div className="flex gap-4">
-            <button 
-              onClick={() => navigate({ to: isLoggedIn ? '/identify' : '/auth' })}
-              className="px-8 py-4 bg-emerald-600 text-white rounded-2xl font-semibold shadow-xl shadow-emerald-500/30 hover:bg-emerald-700 transition-all transform hover:-translate-y-1 active:translate-y-0"
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <button
+              onClick={() =>
+                navigate({ to: isLoggedIn ? "/identify" : "/auth" })
+              }
+              className="px-8 py-4 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 transition-colors"
             >
-              {isLoggedIn ? 'Start Identifying' : 'Get Started'}
+              {isLoggedIn ? "Identify a Plant" : "Get Started"}
             </button>
+            {!isLoggedIn && (
+              <button
+                onClick={() => navigate({ to: "/auth" })}
+                className="px-8 py-4 bg-slate-100 text-slate-700 rounded-xl font-semibold hover:bg-slate-200 transition-colors"
+              >
+                Sign In
+              </button>
+            )}
           </div>
-        </div>
-        <div className="md:w-1/2 relative group perspective-1000">
-          <div className="absolute -inset-4 bg-linear-to-r from-emerald-500 to-teal-500 rounded-full blur-3xl opacity-20 animate-pulse group-hover:opacity-30 transition-opacity"></div>
-          <img 
-            src="https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80" 
-            alt="Monstera Leaf" 
-            className="relative rounded-4xl shadow-2xl transform rotate-2 hover:rotate-0 transition-all duration-700 border-4 border-white"
-          />
         </div>
       </div>
-      
-      {/* Features Grid */}
-      <div className="bg-white py-24 border-t border-slate-100">
-          <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-3 gap-12">
-            <div className="space-y-4 p-6 rounded-2xl bg-slate-50/50 hover:bg-slate-50 transition-colors">
-                <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-center text-emerald-600">
-                  <Shield size={24} />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900">{bestAccuracy} Accuracy</h3>
-                <p className="text-slate-500 leading-relaxed">State-of-the-art ResNet50 model fine-tuned on over 300,000 professionally labeled botanical images.</p>
+
+      {/* Stats Section */}
+      <div className="bg-slate-50 border-y border-slate-200">
+        <div className="max-w-6xl mx-auto px-6 py-12">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 text-center">
+            <div>
+              <div className="text-3xl md:text-4xl font-bold text-emerald-600 mb-2">
+                {stats.species_count.toLocaleString()}+
+              </div>
+              <div className="text-slate-600">Species in database</div>
             </div>
-            <div className="space-y-4 p-6 rounded-2xl bg-slate-50/50 hover:bg-slate-50 transition-colors">
-                <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-center text-emerald-600">
-                  <LayoutDashboard size={24} />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900">Admin Control</h3>
-                <p className="text-slate-500 leading-relaxed">Full lifecycle management. Rollback versions, monitor drift, and trigger retraining from the dashboard.</p>
+            <div>
+              <div className="text-3xl md:text-4xl font-bold text-emerald-600 mb-2">
+                {stats.accuracy > 0 ? `${stats.accuracy}%` : "—"}
+              </div>
+              <div className="text-slate-600">Top-1 accuracy</div>
             </div>
-            <div className="space-y-4 p-6 rounded-2xl bg-slate-50/50 hover:bg-slate-50 transition-colors">
-                <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-center text-emerald-600">
-                  <Leaf size={24} />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900">Dynamic Training</h3>
-                <p className="text-slate-500 leading-relaxed">The system learns. Admins can ingest new datasets and update the active model without downtime.</p>
+            <div>
+              <div className="text-3xl md:text-4xl font-bold text-emerald-600 mb-2">
+                300K+
+              </div>
+              <div className="text-slate-600">Training images</div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Features Section */}
+      <div className="max-w-6xl mx-auto px-6 py-16">
+        <h2 className="text-2xl md:text-3xl font-bold text-slate-900 text-center mb-12">
+          How it works
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="text-center p-6">
+            <div className="w-14 h-14 bg-emerald-100 rounded-xl flex items-center justify-center mx-auto mb-4">
+              <Camera className="text-emerald-600" size={28} />
+            </div>
+            <h3 className="text-lg font-semibold text-slate-900 mb-2">
+              Upload a photo
+            </h3>
+            <p className="text-slate-600">
+              Take a photo of a plant leaf, flower, or the whole plant. Clear,
+              well-lit images work best.
+            </p>
+          </div>
+          <div className="text-center p-6">
+            <div className="w-14 h-14 bg-emerald-100 rounded-xl flex items-center justify-center mx-auto mb-4">
+              <Database className="text-emerald-600" size={28} />
+            </div>
+            <h3 className="text-lg font-semibold text-slate-900 mb-2">
+              Model analysis
+            </h3>
+            <p className="text-slate-600">
+              Our ResNet-50 model analyzes visual features and compares against
+              known species prototypes.
+            </p>
+          </div>
+          <div className="text-center p-6">
+            <div className="w-14 h-14 bg-emerald-100 rounded-xl flex items-center justify-center mx-auto mb-4">
+              <Leaf className="text-emerald-600" size={28} />
+            </div>
+            <h3 className="text-lg font-semibold text-slate-900 mb-2">
+              Get results
+            </h3>
+            <p className="text-slate-600">
+              View the top predicted species with confidence scores. Results are
+              saved to your history.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div className="border-t border-slate-200 bg-slate-50">
+        <div className="max-w-6xl mx-auto px-6 py-8">
+          <p className="text-center text-slate-500 text-sm">
+            Built with PlantNet-300K dataset • ResNet-50 architecture •
+            Data-Intensive Course Project
+          </p>
+        </div>
       </div>
     </div>
   );
